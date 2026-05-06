@@ -1,0 +1,3 @@
+[submodule "SOFOpt"]
+	path = SOFOpt
+	url = https://github.com/andrea993/SOFOpt.git
