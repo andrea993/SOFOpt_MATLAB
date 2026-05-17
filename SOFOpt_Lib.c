@@ -25,7 +25,7 @@
  *   OutputFeedback('help')
  */
 #include "mex.h"
-#include "SOFOpt_LibItf.h"
+#include <SOFOpt_LibItf.h>
 #include <stdlib.h>
 #include <string.h>
 

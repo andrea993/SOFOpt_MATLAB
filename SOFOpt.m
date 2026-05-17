@@ -1,4 +1,4 @@
-function optim_out = SOFOptim(A, B, C, Q, R, X0, structure_or_opt, opt)
+function optim_out = SOFOpt(A, B, C, Q, R, X0, structure_or_opt, opt)
 %SOF optim performs static output feedback optimization for continuous time
 %systems.
 %
