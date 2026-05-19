@@ -212,10 +212,13 @@ Structure = ones(n_inputs, n_outputs, 'logical');
 
 % Recommended default for intermediate benchmarks.
 % This asks for at least half of the full-state LQR spectral margin.
-rho_alpha = 0.2;
+opt = SOFOptimoptions;
+opt.rho_alpha = 0.2;
 
-[Kx_opt, Ky, init_cost, optim_cost] = OutputFeedback_exec( ...
-    A, B, C, Q, R, x0, Structure, true, rho_alpha);
+SOF_res = SOFOpt(A, B, C, Q, R, x0, Structure, opt);
+Ky = SOF_res.Ky;
+init_cost = SOF_res.LQR_cost;
+optim_cost = SOF_res.Output_cost;
 
 alpha_ylqr = max(real(eig(A - B*Ky*C)));
 
@@ -281,42 +284,6 @@ fprintf('J_sof / J_lqr:    %.10g\n', optim_cost/init_cost);
 fprintf('Cost increase:    %.6f %%\n', 100*(optim_cost/init_cost - 1));
 
 fprintf('\nAlpha constraint:\n');
-fprintf('rho_alpha:        %.10g\n', rho_alpha);
-fprintf('alpha bound:      %.10g\n', rho_alpha*alpha_lqr);
+fprintf('rho_alpha:        %.10g\n', opt.rho_alpha );
+fprintf('alpha bound:      %.10g\n', opt.rho_alpha *alpha_lqr);
 fprintf('alpha optimized:  %.10g\n', alpha_ylqr);
-
-%% Comment on TG-like intermediate benchmark result
-%
-% The TG-like benchmark is a self-contained intermediate SOF test with
-% 10 states, 2 inputs and 2 measured outputs. The static output-feedback
-% controller Ky therefore has only 4 free parameters, whereas the
-% full-state LQR gain Kx has 20 free parameters.
-%
-% With rho_alpha = 0.2, the imposed spectral-abscissa constraint is:
-%
-%   alpha(A - B*Ky*C) <= rho_alpha * alpha_lqr
-%   alpha(A - B*Ky*C) <= -0.0312405988.
-%
-% The optimized controller satisfies this constraint:
-%
-%   alpha(A - B*Ky*C) = -0.05496214884.
-%
-% Hence, the closed-loop system is not only stable, but also satisfies the
-% requested relative stability margin.
-%
-% The achieved quadratic cost is:
-%
-%   J_lqr = 6.766976572,
-%   J_sof = 10.58293488,
-%   J_sof / J_lqr = 1.563908899.
-%
-% This corresponds to a 56.39 percent cost increase with respect to the
-% full-state LQR. The performance loss is significant but reasonable for a
-% highly compressed SOF structure with only 4 optimization variables.
-%
-% Overall interpretation:
-%
-%   The benchmark is passed as an intermediate-difficulty SOF problem. YLQR
-%   finds a stabilizing and alpha-feasible static output-feedback controller,
-%   with moderate performance degradation relative to the full-state LQR
-%   lower-performance reference.
