@@ -28,6 +28,7 @@ Qy = eye(size(C,1));
 
 Qx = C'*Qy*C;
 
+opt = SOFOptimoptions();
 SOF_res = SOFOpt(A, B, C, Qx, R, X0, Structure);
 Ky = SOF_res.Ky;
 

@@ -161,13 +161,17 @@ Structure = ones(n_inputs, n_outputs, 'logical');
 %
 % rho_alpha = 0.0 asks only alpha <= 0.
 % rho_alpha = 0.5 asks for half the LQR spectral margin.
-rho_alpha = 0.2;
-beta = 50;
-r = 1e-4;
-c = 100;
 
-[Kx_opt, Ky, init_cost, optim_cost] = OutputFeedback_exec( ...
-    A, B, C, Q, R, x0, Structure, true, rho_alpha, beta, r, c);
+opt = SOFOptimoptions;
+opt.rho_alpha = 0.2;
+opt.beta = 50;
+opt.r = 1e-4;
+opt.c = 100;
+
+SOF_res = SOFOpt(A, B, C, Q, R, x0, Structure, opt);
+Ky = SOF_res.Ky;
+init_cost = SOF_res.LQR_cost;
+optim_cost = SOF_res.Output_cost;
 
 alpha_ylqr = max(real(eig(A - B*Ky*C)));
 
@@ -233,8 +237,8 @@ fprintf('J_sof / J_lqr:    %.10g\n', optim_cost/init_cost);
 fprintf('Cost increase:    %.6f %%\n', 100*(optim_cost/init_cost - 1));
 
 fprintf('\nAlpha constraint:\n');
-fprintf('rho_alpha:        %.10g\n', rho_alpha);
-fprintf('alpha bound:      %.10g\n', rho_alpha*alpha_lqr);
+fprintf('rho_alpha:        %.10g\n', opt.rho_alpha);
+fprintf('alpha bound:      %.10g\n', opt.rho_alpha*alpha_lqr);
 fprintf('alpha optimized:  %.10g\n', alpha_ylqr);
 
 %% Comment on COMPleib AC10 result

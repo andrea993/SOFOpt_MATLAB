@@ -214,11 +214,13 @@ Structure = ones(n_inputs, n_outputs, 'logical');
 %   alpha(A - B*Ky*C) <= 0.5*alpha_lqr
 %
 % Since alpha_lqr < 0, this imposes at least half of the LQR stability margin.
-rho_alpha = 0.5;
+opt = SOFOptimoptions;
+opt.rho_alpha = 0.5;
 
-[Kx_opt, Ky, init_cost, optim_cost] = OutputFeedback_exec( ...
-    A, B, C, Q, R, x0, Structure, true, rho_alpha);
-
+SOF_res = SOFOpt(A, B, C, Q, R, x0, Structure, opt);
+Ky = SOF_res.Ky;
+init_cost = SOF_res.LQR_cost;
+optim_cost = SOF_res.Output_cost;
 alpha_ylqr = max(real(eig(A - B*Ky*C)));
 
 %% Closed-loop comparison
@@ -274,6 +276,6 @@ fprintf('J_sof / J_lqr:    %.10g\n', optim_cost/init_cost);
 fprintf('Cost increase:    %.6f %%\n', 100*(optim_cost/init_cost - 1));
 
 fprintf('\nAlpha constraint:\n');
-fprintf('rho_alpha:        %.6g\n', rho_alpha);
-fprintf('alpha bound:      %.10g\n', rho_alpha*alpha_lqr);
+fprintf('rho_alpha:        %.6g\n', opt.rho_alpha);
+fprintf('alpha bound:      %.10g\n', opt.rho_alpha*alpha_lqr);
 fprintf('alpha optimized:  %.10g\n', alpha_ylqr);

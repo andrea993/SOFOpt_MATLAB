@@ -18,6 +18,8 @@ elseif nargin == 7
         structure = structure_or_opt;
         opt = SOFOptimoptions;
     end
+else
+    structure = structure_or_opt;
 end
 
 [Kx, Ky, init_cost, optim_cost, result] = SOFOpt_exec(A, B, C, Q, R, X0, ...

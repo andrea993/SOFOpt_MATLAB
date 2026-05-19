@@ -130,10 +130,13 @@ Structure = ones(n_inputs, n_outputs, 'logical');
 
 % For this benchmark start with a permissive margin.
 % Then increase to 0.1, 0.5, 1.0 after verifying convergence.
-rho_alpha = 0.5;
+opt = SOFOptimoptions;
+opt.rho_alpha = 0.5;
 
-[Kx_opt, Ky, init_cost, optim_cost] = OutputFeedback_exec( ...
-    A, B, C, Q, R, x0, Structure, true, rho_alpha);
+SOF_res = SOFOpt(A, B, C, Q, R, x0, Structure, opt);
+Ky = SOF_res.Ky;
+init_cost = SOF_res.LQR_cost;
+optim_cost = SOF_res.Output_cost;
 
 alpha_ylqr = max(real(eig(A - B*Ky*C)));
 
@@ -215,8 +218,8 @@ fprintf('\nHIFOO reference SOF:\n');
 fprintf('Reference alpha:  %.10g\n', alpha_hifoo);
 
 fprintf('\nAlpha constraint:\n');
-fprintf('rho_alpha:        %.10g\n', rho_alpha);
-fprintf('alpha bound:      %.10g\n', rho_alpha*alpha_lqr);
+fprintf('rho_alpha:        %.10g\n', opt.rho_alpha);
+fprintf('alpha bound:      %.10g\n', opt.rho_alpha*alpha_lqr);
 fprintf('alpha optimized:  %.10g\n', alpha_ylqr);
 
 %% Comment on COMPleib AC1 result

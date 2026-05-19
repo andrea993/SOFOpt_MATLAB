@@ -80,8 +80,14 @@ R = eye(size(B,2));
 
 Kx = lqr(A, B, Q, R);
 Structure = ones(n_inputs, n_outputs, 'logical');
-rho_alpha = 0.5;
-[Kx_opt, Ky, init_cost, optim_cost] = OutputFeedback_exec(A, B, C, Q, R, x0, Structure, true, rho_alpha);
+
+opt = SOFOptimoptions;
+opt.rho_alpha = 0.5;
+
+SOF_res = SOFOpt(A, B, C, Q, R, x0, Structure, opt);
+Ky = SOF_res.Ky;
+init_cost = SOF_res.LQR_cost;
+optim_cost = SOF_res.Output_cost;
 
 ss_lqr = ss(A - B*Kx, B, C, []);
 ss_ylqr = ss(A - B*Ky*C, B, C, []);

@@ -37,6 +37,9 @@
 # MATLAB mex files
 *.mex*
 
+# Example data
+ac10.mat
+
 # Executables
 *.exe
 *.out

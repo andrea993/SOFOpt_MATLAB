@@ -47,21 +47,20 @@ X0(1) = 100;
 q = repmat([100; 100; 100], N_actors, 1);
 Q = diag(q);
 R = eye(n_inputs)*0.1 ;
-% 
 
-%Structure = ones(size(Structure,1), size(Structure,2), 'logical');
+opt = SOFOptimoptions;
+opt.rho_alpha = 0.1;
 
-%[Kx_opt0, Ky0, init_cost0, optim_cost0] = OutputFeedback(A, B, C ,C'*Q*C, R, C^-1*X0, Structure);
-rho_alpha = 1e-6;
-[Kx_opt, Ky, init_cost, optim_cost] = OutputFeedback_exec(G1.A, G1.B, G1.C, Q, R, X0, Structure, true, rho_alpha);
+SOF_res = SOFOpt(G1.A, G1.B, G1.C, Q, R, X0, Structure, opt);
+Ky = SOF_res.Ky;
+init_cost = SOF_res.LQR_cost;
+optim_cost = SOF_res.Output_cost;
 
-Kx0 = lqr(A, B, C'*Q*C, R)*C^-1;
 [Kx, S] = lqr(G1.A, G1.B, Q, R);
 
 optim_cost_x = X0'*S*X0;
 
 eig(G1.A - G1.B*Kx)
-%eig(A - B*Ky0*C)
 eig(G1.A - G1.B*Ky*G1.C)
 
 
