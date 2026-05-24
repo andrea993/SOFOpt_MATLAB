@@ -22,6 +22,18 @@ else
     structure = structure_or_opt;
 end
 
+this_dir = fileparts(mfilename('fullpath'));
+
+if ispc
+    exec_path = fullfile(this_dir, "SOFOpt", "out", "build", "SOFOpt-MSVC", "bin", "solver_exec.exe");
+elseif isunix
+    exec_path = fullfile(this_dir, "SOFOpt", "out", "build", "SOFOpt-Linux", "bin", "solver_exec");
+else
+    error("Unsupported platform");
+end
+
+setenv("OUTPUTFEEDBACK_SOLVER_EXEC", exec_path);
+
 [Kx, Ky, init_cost, optim_cost, result] = SOFOpt_exec(A, B, C, Q, R, X0, ...
     structure, opt.use_P_precond, opt.rho_alpha, opt.beta, opt.r, opt.c);
 

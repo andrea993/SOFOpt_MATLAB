@@ -37,6 +37,9 @@
 # MATLAB mex files
 *.mex*
 
+# MATLAB autosave
+*.asv
+
 # Example data
 ac10.mat
 
@@ -49,6 +52,7 @@ ac10.mat
 build/
 Build/
 build-*/
+*.zip
 
 # CMake generated files
 CMakeFiles/
