@@ -96,7 +96,7 @@ t = 0:0.05:1;
 u = zeros(n_inputs, length(t));
 lsimplot(ss_lqr, u, t, x0)
 hold on;
-lsimplot(ss_ylqr, u, t, x0);
+lsimplot(ss_ylqr, u, t, x0); legend;
 hold off;
 
 % Display the results

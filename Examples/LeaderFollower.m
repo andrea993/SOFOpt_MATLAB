@@ -42,9 +42,9 @@ end
 G0 = ss(A,B,C,[]);
 G1 = ss2ss(G0, C);
 
-X0 = ones(3*N_actors, 1)*0;
+X0 = ones(3*N_actors, 1);
 X0(1:3:end) = 100;
-X0(1) = 50;
+X0(1) = 200;
 q = repmat([100; 1e-6; 1e-6], N_actors, 1);
 Q = diag(q);
 R = eye(n_inputs)*0.1 ;

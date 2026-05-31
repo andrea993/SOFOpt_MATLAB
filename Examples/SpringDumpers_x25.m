@@ -228,7 +228,7 @@ alpha_ylqr = max(real(eig(A - B*Ky*C)));
 ss_lqr = ss(A - B*Kx, B, C, []);
 ss_ylqr = ss(A - B*Ky*C, B, C, []);
 
-tcl = 0:0.02:12;
+tcl = 0:0.02:20;
 ucl = zeros(n_inputs, length(tcl));
 
 figure;

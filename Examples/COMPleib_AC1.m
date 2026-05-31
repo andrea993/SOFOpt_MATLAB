@@ -158,7 +158,7 @@ lsimplot(ss_ylqr, ucl, tcl, x0);
 lsimplot(ss_hifoo, ucl, tcl, x0);
 hold off;
 title('AC1 closed-loop comparison');
-legend('Full-state LQR', 'YLQR SOF', 'HIFOO SOF reference');
+legend('Full-state LQR', 'SOFOpt', 'HIFOO SOF reference');
 
 %% Closed-loop states comparison
 
@@ -179,7 +179,7 @@ ylabel('x');
 
 subplot(3,1,2);
 plot(t_ylqr, x_ylqr);
-title('YLQR SOF states');
+title('SOFOpt states');
 xlabel('Time (s)');
 ylabel('x');
 
@@ -194,7 +194,7 @@ ylabel('x');
 disp('Kx full-state LQR:');
 disp(Kx);
 
-disp('Ky optimized by OutputFeedback / YLQR:');
+disp('Ky optimized by OutputFeedback / SOFOpt:');
 disp(Ky);
 
 disp('Ky_hifoo reference converted to u = -Ky*y:');
@@ -208,7 +208,7 @@ fprintf('\nFull-state LQR:\n');
 fprintf('Initial cost:     %.10g\n', init_cost);
 fprintf('Initial alpha:    %.10g\n', alpha_lqr);
 
-fprintf('\nYLQR SOF:\n');
+fprintf('\nSOFOpt:\n');
 fprintf('Optimized cost:   %.10g\n', optim_cost);
 fprintf('Optimized alpha:  %.10g\n', alpha_ylqr);
 fprintf('J_sof / J_lqr:    %.10g\n', optim_cost/init_cost);
