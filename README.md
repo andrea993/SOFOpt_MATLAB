@@ -333,7 +333,7 @@ The `LeaderFollower` example shows that SOFOpt can also improve the closed-loop 
 This repository uses **[SOFOpt](https://github.com/andrea993/SOFOpt)** as a Git submodule. Therefore, the repository must be cloned together with its submodules:
 
 ```bash
-git clone --recurse-submodules <SOFOpt_MATLAB repository URL>
+git clone --recurse-submodules https://github.com/andrea993/SOFOpt_MATLAB
 cd SOFOpt_MATLAB
 ```
 
