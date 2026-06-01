@@ -27,6 +27,7 @@
     - [RoomTemperature](#roomtemperature)
     - [SpringDumpers\_x25](#springdumpers_x25)
     - [Notes](#notes)
+  - [Releases and prebuilt binaries](#releases-and-prebuilt-binaries)
   - [Clone and build](#clone-and-build)
     - [Build the SOFOpt engine](#build-the-sofopt-engine)
     - [Configure MATLAB MEX](#configure-matlab-mex)
@@ -327,6 +328,9 @@ The `COMPleib_AC10` benchmark is significantly harder than `COMPleib_AC1`. In th
 
 The `LeaderFollower` example shows that SOFOpt can also improve the closed-loop decay rate in a multi-agent setting. In this case, the spectral abscissa moves from approximately `-8.595e-05` to `-0.01678`, with only about `1.44 %` cost increase.
 
+## Releases and prebuilt binaries
+
+Prebuilt binary packages are available from the GitHub [Releases page](https://github.com/andrea993/SOFOpt_MATLAB/releases) for Windows and Linux.
 
 ## Clone and build
 
