@@ -18,7 +18,7 @@
 #endif
 
 /* Must match kRequestMagic and kResponseMagic in SOFOpt_ExecProtocol.hpp. */
-#define OF_REQUEST_MAGIC ((uint32_t)0x3342464fU)
+#define OF_REQUEST_MAGIC ((uint32_t)0x3442464fU)
 #define OF_RESPONSE_MAGIC ((uint32_t)0x3142464fU)
 #define OF_SUCCESS 0
 #define DEBUG 0
@@ -95,8 +95,8 @@ static void validateInputs(int nlhs, int nrhs, const mxArray *prhs[])
         return;
     }
 
-    if (nrhs < 8 || nrhs > 14) {
-        mexErrMsgIdAndTxt("SOFOpt_exec:invalidNumInputs", "Eight to fourteen input arguments required.");
+    if (nrhs < 8 || nrhs > 15) {
+        mexErrMsgIdAndTxt("SOFOpt_exec:invalidNumInputs", "Eight to fifteen input arguments required.");
     }
     if (nlhs < 4 || nlhs > 5) {
         mexErrMsgIdAndTxt("OutputFeedback_exec:invalidNumOutputs", "Four or five output arguments required.");
@@ -144,6 +144,11 @@ static void validateInputs(int nlhs, int nrhs, const mxArray *prhs[])
     if (nrhs >= 13 &&
         (!mxIsDouble(prhs[12]) || mxIsComplex(prhs[12]) || mxGetNumberOfElements(prhs[12]) != 1)) {
         mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "c must be a real double scalar.");
+    }
+    if (nrhs >= 15 &&
+        (!mxIsDouble(prhs[14]) || mxIsComplex(prhs[14]) || mxGetNumberOfElements(prhs[14]) != 1 ||
+         (mxGetScalar(prhs[14]) != 0.0 && mxGetScalar(prhs[14]) != 1.0))) {
+        mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "The spectral measure must be 0 (LogSumExp) or 1 (energy trace).");
     }
     if (nrhs >= 14) {
         mwSize kx0Count;
@@ -678,6 +683,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     int32_t ConstraintGainValues_cols;
     int32_t Kx0_rows = 0;
     int32_t Kx0_cols = 0;
+    int32_t spectralMeasure = 0; /* LogSumExp, when the caller does not select a measure */
     int hasKx0 = 0;
     uint8_t usePPrecond = 1U;
     double rhoAlpha = 1e-6;
@@ -734,6 +740,9 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     ConstraintGain_cols = (int32_t)mxGetN(prhs[6]);
     ConstraintGainValues_rows = (int32_t)mxGetM(prhs[7]);
     ConstraintGainValues_cols = (int32_t)mxGetN(prhs[7]);
+    if (nrhs >= 15) {
+        spectralMeasure = (int32_t)mxGetScalar(prhs[14]);
+    }
     if (nrhs >= 14 && mxGetNumberOfElements(prhs[13]) > 0) {
         hasKx0 = 1;
         Kx0_rows = (int32_t)mxGetM(prhs[13]);
@@ -860,6 +869,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     writeRequest(process, &beta, sizeof(double), 1, "Unable to write beta.");
     writeRequest(process, &r, sizeof(double), 1, "Unable to write r.");
     writeRequest(process, &c, sizeof(double), 1, "Unable to write c.");
+    writeRequest(process, &spectralMeasure, sizeof(int32_t), 1, "Unable to write the spectral measure.");
 
     writeMatrix(process, prhs[0]);
     writeMatrix(process, prhs[1]);

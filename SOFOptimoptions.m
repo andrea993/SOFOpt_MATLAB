@@ -5,7 +5,8 @@ function opt = SOFOptimoptions()
 %
 %       opt.use_P_precond = true;
 %       opt.rho_alpha    = 0.1;
-%       opt.beta         = 100;
+%       opt.spectral_measure = 'energytrace';
+%       opt.beta         = [];
 %       opt.r            = 1e-5;
 %       opt.c            = 500;
 %       opt.Kx0          = [];
@@ -36,8 +37,22 @@ function opt = SOFOptimoptions()
 %       of rho_alpha relax the required decay rate, while values closer to 1
 %       require a stability margin closer to the full-state LQR one.
 %
+%   spectral_measure
+%       Smooth upper bound of the spectral abscissa used by the solver.
+%
+%       'energytrace' (default) is the value sigma > alpha(Acl) for which the
+%       integral of trace(expm((Acl-sigma*I)*t))^2 over t >= 0 equals beta. It
+%       is differentiable for every matrix.
+%       'logsumexp' is log(sum(exp(beta*real(eig(Acl)))))/beta. It is not
+%       differentiable where eigenvalues coalesce, but its gradient is cheaper
+%       for large systems.
+%
 %   beta
-%       Softmax smoothing parameter for the spectral abscissa.
+%       Smoothing parameter for the spectral abscissa. Leave empty for the
+%       default of the measure: 1e4 for 'energytrace', 100 for 'logsumexp'.
+%       The error is at most n^2/(2*beta) for 'energytrace' and log(n)/beta
+%       for 'logsumexp', with n states: do not reuse a value tuned for the
+%       other measure.
 %
 %       Larger beta gives a closer approximation to max(real(eig(Acl))),
 %       but can make the optimization less smooth. Smaller beta gives a
@@ -75,7 +90,8 @@ function opt = SOFOptimoptions()
 
 opt.use_P_precond = true;
 opt.rho_alpha = 0.1;
-opt.beta = 100;
+opt.spectral_measure = 'energytrace';
+opt.beta = [];
 opt.r = 1e-5;
 opt.c = 500;
 opt.Kx0 = [];

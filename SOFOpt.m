@@ -42,7 +42,7 @@ function optim_out = SOFOpt(A, B, C, Q, R, X0, varargin)
 %       LQR_cost     Physical cost J(X0) obtained with full-state LQR.
 %       Output_cost  Physical, unregularized cost J(X0) obtained with
 %                    static output feedback, recomputed via Lyapunov.
-%       Result       Optimization result string returned by NLopt.
+%       Result       Optimization result string returned by the optimizer.
 %
 %   See also SOFOptimoptions.
 
@@ -87,9 +87,26 @@ end
 if isstruct(opt) && ~isfield(opt,'Kx0')
     opt.Kx0 = [];
 end
+% Likewise, options without spectral_measure have a beta meant for LogSumExp.
+if isstruct(opt) && ~isfield(opt,'spectral_measure')
+    opt.spectral_measure = 'logsumexp';
+end
 
 validateGainConstraints(constraint_gain, constraint_values, gain_size);
 validateOptions(opt, [size(B,2),size(A,1)]);
+is_energytrace = strcmp(opt.spectral_measure, 'energytrace');
+if isempty(opt.beta)
+    if is_energytrace
+        opt.beta = 1e4;
+    else
+        opt.beta = 100;
+    end
+elseif is_energytrace && opt.beta < 1000
+    warning("SOFOpt:SmallBeta", ...
+        ['opt.beta = %g is small for the energytrace measure and can make the ', ...
+         'stability constraint too strict. Leave it empty for the default, or ', ...
+         'set opt.spectral_measure = ''logsumexp'' if it was tuned for LogSumExp.'], opt.beta);
+end
 
 this_dir = fileparts(mfilename('fullpath'));
 exec_path = getenv('OUTPUTFEEDBACK_SOLVER_EXEC');
@@ -107,7 +124,7 @@ setenv("OUTPUTFEEDBACK_SOLVER_EXEC", exec_path);
 
 [Kx, Ky, backend_init_cost, backend_optim_cost, result] = SOFOpt_exec(A, B, C, Q, R, X0, ...
     constraint_gain, constraint_values, opt.use_P_precond, opt.rho_alpha, ...
-    opt.beta, opt.r, opt.c, opt.Kx0);
+    opt.beta, opt.r, opt.c, opt.Kx0, double(is_energytrace));
 
 spectral_abs = max(real(eig(A - B*Ky*C)));
 
@@ -176,7 +193,7 @@ end
 end
 
 function validateOptions(opt, kx0_size)
-required_fields = {'use_P_precond', 'rho_alpha', 'beta', 'r', 'c', 'Kx0'};
+required_fields = {'use_P_precond', 'rho_alpha', 'spectral_measure', 'beta', 'r', 'c', 'Kx0'};
 if ~isstruct(opt) || ~all(isfield(opt, required_fields))
     error("SOFOpt:InvalidOptions", ...
         "opt must be a structure returned by SOFOptimoptions.");
@@ -187,7 +204,13 @@ if ~islogical(opt.use_P_precond) || ~isscalar(opt.use_P_precond)
 end
 
 validateScalarOption(opt.rho_alpha, 'rho_alpha', false);
-validateScalarOption(opt.beta, 'beta', true);
+if ~any(strcmp(opt.spectral_measure, {'energytrace', 'logsumexp'}))
+    error("SOFOpt:InvalidOptions", ...
+        "opt.spectral_measure must be 'energytrace' or 'logsumexp'.");
+end
+if ~isempty(opt.beta)
+    validateScalarOption(opt.beta, 'beta', true);
+end
 validateScalarOption(opt.r, 'r', false);
 validateScalarOption(opt.c, 'c', true);
 

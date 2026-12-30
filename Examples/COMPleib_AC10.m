@@ -167,10 +167,9 @@ ConstraintGainValues = zeros(n_inputs, n_outputs);
 
 opt = SOFOptimoptions;
 opt.rho_alpha = 0.2;
-% AC10 is sensitive to the spectral-abscissa smoothing scale. A sweep over
-% beta, r and c showed that beta >= 200 avoids the poor local result reached
-% with beta = 50, while r and c have little influence in this region.
-opt.beta = 200;
+% The default energytrace measure with its default beta reaches the best known
+% cost. With opt.spectral_measure = 'logsumexp', AC10 needs beta >= 200: a sweep
+% showed that beta = 50 stops at a poor local result.
 opt.r = 1e-5;
 opt.c = 100;
 

@@ -16,6 +16,7 @@
  *   use_P_precond: optional logical scalar, default true
  *   rho_alpha: optional double scalar, default 1e-6
  *   Kx0: optional initial full-state gain, empty or size(B,2)-by-size(A,1)
+ *   spectral_measure: optional, 0 for LogSumExp (default) or 1 for the energy trace
  *
  * Outputs:
  *   Kx_out: State feedback gain matrix of the output feedback solution
@@ -35,7 +36,7 @@
 
 // Function help message
 void printHelp() {
-    mexPrintf("Usage: [Kx_out, Ky_out, init_cost, optim_cost, result] = SOFOpt_mex(A, B, C, Q, R, X0, ConstraintGain, ConstraintGainValues, use_P_precond, rho_alpha, beta, r, c, Kx0)\n");
+    mexPrintf("Usage: [Kx_out, Ky_out, init_cost, optim_cost, result] = SOFOpt_mex(A, B, C, Q, R, X0, ConstraintGain, ConstraintGainValues, use_P_precond, rho_alpha, beta, r, c, Kx0, spectral_measure)\n");
     mexPrintf("Inputs:\n");
     mexPrintf("  A: State matrix (real double square matrix)\n");
     mexPrintf("  B: Input matrix (real double matrix with rows matching A)\n");
@@ -47,10 +48,11 @@ void printHelp() {
     mexPrintf("  ConstraintGainValues: Real matrix containing the fixed Ky values\n");
     mexPrintf("  use_P_precond: use P ARE matrix as preconditioner (logical scalar, optional)\n");
     mexPrintf("  rho_alpha: spectral abscissa safety ratio (double scalar, optional, default 1e-6)\n");
-    mexPrintf("  beta: spectral abscissa smoothing softmax parameter (double scalar, optional, default 100)\n");
+    mexPrintf("  beta: spectral abscissa smoothing softmax parameter (double scalar, optional, default 100, or 1e4 for the energy trace)\n");
     mexPrintf("  r: Performance index relative safety shift (double scalar, optional, default 1e-5)\n");
     mexPrintf("  c: Performance index smoothing ratio (double scalar, optional, default 500)\n");
     mexPrintf("  Kx0: optional initial full-state gain, empty or size(B,2)-by-size(A,1)\n");
+    mexPrintf("  spectral_measure: 0 for LogSumExp (default), 1 for the energy trace\n");
     mexPrintf("Outputs:\n");
     mexPrintf("  Kx_out: State feedback gain matrix of the output feedback solution\n");
     mexPrintf("  Ky_out: Output feedback gain matrix\n");
@@ -66,9 +68,9 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
         return;
     }
 
-    if (nrhs < 8 || nrhs > 14)
+    if (nrhs < 8 || nrhs > 15)
     {
-        mexErrMsgIdAndTxt("MATLAB:SOFOpt:invalidNumInputs", "Eight to fourteen input arguments required.");
+        mexErrMsgIdAndTxt("MATLAB:SOFOpt:invalidNumInputs", "Eight to fifteen input arguments required.");
     }
     if (nlhs < 4 || nlhs > 5)
     {
@@ -237,7 +239,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
         }
     }
 
-    double beta = 100.0;
+    double beta = 0.0; // 0 selects the default of the measure
     if (nrhs >= 11)
     {
         if (!mxIsDouble(prhs[10]) || mxIsComplex(prhs[10]) || mxGetNumberOfElements(prhs[10]) != 1)
@@ -324,27 +326,27 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     printf("Debug: Finished processing inputs.\n");
 #endif
 
-    // Call the Optim_KxOut_C function
-    OptimOutput_C result;
-    if (Kx0 != NULL)
+    const char *spectral_measure = "logsumexp";
+    if (nrhs >= 15)
     {
-        result = Optim_KxOut_WithKx0_C(
-            A, A_rows, A_cols, B, B_rows, B_cols, C, C_rows, C_cols,
-            Q, Q_rows, Q_cols, R, R_rows, R_cols, X0, X0_size,
-            Kx0, Kx0_rows, Kx0_cols,
-            ConstraintGain, ConstraintGain_rows, ConstraintGain_cols,
-            ConstraintGainValues, ConstraintGainValues_rows, ConstraintGainValues_cols,
-            use_P_precond, rho_alpha, beta, r, c);
+        if (!mxIsDouble(prhs[14]) || mxIsComplex(prhs[14]) || mxGetNumberOfElements(prhs[14]) != 1 ||
+            (mxGetScalar(prhs[14]) != 0.0 && mxGetScalar(prhs[14]) != 1.0))
+        {
+            mexErrMsgIdAndTxt("SOFOpt:InvalidInput", "The spectral measure must be 0 (LogSumExp) or 1 (energy trace).");
+        }
+        if (mxGetScalar(prhs[14]) == 1.0)
+        {
+            spectral_measure = "energytrace";
+        }
     }
-    else
-    {
-        result = Optim_KxOut_C(
-            A, A_rows, A_cols, B, B_rows, B_cols, C, C_rows, C_cols,
-            Q, Q_rows, Q_cols, R, R_rows, R_cols, X0, X0_size,
-            ConstraintGain, ConstraintGain_rows, ConstraintGain_cols,
-            ConstraintGainValues, ConstraintGainValues_rows, ConstraintGainValues_cols,
-            use_P_precond, rho_alpha, beta, r, c);
-    }
+
+    OptimOutput_C result = SOFOpt_Solve_C(
+        A, A_rows, A_cols, B, B_rows, B_cols, C, C_rows, C_cols,
+        Q, Q_rows, Q_cols, R, R_rows, R_cols, X0, X0_size,
+        Kx0, Kx0_rows, Kx0_cols,
+        ConstraintGain, ConstraintGain_rows, ConstraintGain_cols,
+        ConstraintGainValues, ConstraintGainValues_rows, ConstraintGainValues_cols,
+        use_P_precond, rho_alpha, beta, r, c, spectral_measure);
 
     if (result.Kx == NULL || result.Ky == NULL)
     {

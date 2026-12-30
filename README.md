@@ -25,7 +25,7 @@
     - [AC1 comparison with HIFOO](#ac1-comparison-with-hifoo)
     - [COMPleib-like TG1](#compleib-like-tg1)
     - [RoomTemperature](#roomtemperature)
-    - [SpringDumpers\_x25](#springdumpers_x25)
+    - [SpringDampers\_x25](#springdampers_x25)
     - [Notes](#notes)
   - [Releases and prebuilt binaries](#releases-and-prebuilt-binaries)
   - [Clone and build](#clone-and-build)
@@ -86,7 +86,7 @@ Since static output feedback optimization is generally nonconvex and NP-hard, SO
 The nonlinear objective minimizes the smooth regularized SOF cost after
 centering it by the constant full-state LQR cost. This constant shift leaves
 the mathematical minimizer and gradient unchanged, while improving the
-numerical scale seen by SLSQP. The LQR solution is also used as a starting
+numerical scale seen by the SQP iteration. The LQR solution is also used as a starting
 point, a conditioning aid, and the reference used to define the requested
 spectral-abscissa margin. The reported
 `LQR_cost` and `Output_cost` are physical, unregularized costs recomputed by
@@ -222,7 +222,7 @@ The returned structure `optim_out` contains the following fields:
 | `Kx`          | Equivalent state feedback gain, with `Kx = Ky*C`.  |
 | `LQR_cost`    | Physical cost `J(X0)` obtained with full-state LQR and recomputed from the Riccati solution. |
 | `Output_cost` | Physical, unregularized cost `J(X0)` obtained with static output feedback and recomputed from a Lyapunov equation. |
-| `Result`      | Optimization result string returned by NLopt.      |
+| `Result`      | Optimization result string returned by the solver.      |
 
 ### `SOFOptimoptions`
 
@@ -239,7 +239,8 @@ opt = SOFOptimoptions()
 ```matlab
 opt.use_P_precond = true;
 opt.rho_alpha     = 0.1;
-opt.beta          = 100;
+opt.spectral_measure = 'energytrace';
+opt.beta          = [];
 opt.r             = 1e-5;
 opt.c             = 500;
 opt.Kx0           = [];
@@ -251,7 +252,8 @@ opt.Kx0           = [];
 | --------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `use_P_precond` | `true`  | If enabled, the full-state LQR Riccati matrix `P` is used as an internal state-space preconditioner. This can improve numerical conditioning when the states have different scales or physical units. The returned gains are always expressed in the original coordinates. |
 | `rho_alpha`     | `0.1`   | Spectral-abscissa safety ratio. It defines the required closed-loop stability margin relative to the full-state LQR closed loop. Smaller values relax the required decay rate; values closer to `1` require a margin closer to the full-state LQR one.                     |
-| `beta`          | `100`   | Softmax smoothing parameter for the spectral abscissa. Larger values give a closer approximation to `max(real(eig(Acl)))`, while smaller values give a smoother but less accurate approximation.                                                                           |
+| `spectral_measure` | `'energytrace'` | Smooth upper bound of the spectral abscissa. `'energytrace'` is differentiable for every matrix; `'logsumexp'` is not differentiable where eigenvalues coalesce, but its gradient is cheaper for large systems. |
+| `beta`          | `[]`    | Accuracy of the smooth bound: larger values are closer to `max(real(eig(Acl)))`. Empty selects `1e4` for `energytrace` and `100` for `logsumexp`. Do not reuse a value tuned for the other measure. |
 | `r`             | `1e-5`  | Relative safety shift used in the smoothed performance index. It affects where the smooth cost extension starts penalizing unsafe or high-cost regions.                                                                                                                    |
 | `c`             | `500`   | Smoothing ratio for the performance index. It controls the sharpness of the transition in the smooth cost extension near unstable or numerically critical regions.                                                                                                         |
 | `Kx0`           | `[]`    | Optional full-state gain used as the numerical starting point. A nonempty value must be a finite real `size(B,2)`-by-`size(A,1)` matrix. It may be unstable. An empty value uses the full-state LQR gain.                                                                    |
@@ -291,10 +293,7 @@ protocol are different. After updating the engine, run `SOFOpt_Build()` again.
 The executable gateway reports a version mismatch as an error; the direct MEX
 gateway cannot detect it.
 
-Both gateways support `opt.Kx0`. The executable
-gateway includes `Kx0` in the request only when a custom gain is supplied. The direct
-MEX gateway calls `Optim_KxOut_C` for an empty `Kx0` and
-the new `Optim_KxOut_WithKx0_C` entry point for a nonempty value.
+Both gateways accept the same arguments, including `Kx0` and the spectral measure.
 
 ## Examples and benchmark
 
@@ -310,7 +309,7 @@ The repository includes examples and benchmark problems showing the behavior of 
 | `COMPleibLIKE_tg1`  | Test problem inspired by the COMPleib `TG1` benchmark.                                                                                                                                   |
 | `LeaderFollower`    | Multi-agent predecessor-following example.                                                                                                                                               |
 | `RoomTemperature`   | Room-temperature regulation with limited state measurements.                                                                                                                             |
-| `SpringDumpers_x25` | Chain of 25 spring-damper systems controlled with 5 inputs and 10 measured outputs.                                                                                                      |
+| `SpringDampers_x25` | Chain of 25 spring-damper systems controlled with 5 inputs and 10 measured outputs.                                                                                                      |
 
 ### Benchmark results
 
@@ -320,12 +319,12 @@ For continuous-time systems, the closed loop is stable when the spectral absciss
 
 | Example             |   LQR cost | SOFOpt cost | Cost ratio | Cost increase |  LQR alpha | SOFOpt alpha | rho_alpha | Alpha bound |
 | ------------------- | ---------: | ----------: | ---------: | ------------: | ---------: | -----------: | --------: | ----------: |
-| `COMPleib_AC1`      |    13.4735 |     14.3290 |     1.0635 |        6.35 % |    -0.5621 |      -0.2845 |       0.5 |     -0.2810 |
+| `COMPleib_AC1`      |    13.4735 |     14.3283 |     1.0634 |        6.34 % |    -0.5621 |      -0.2812 |       0.5 |     -0.2810 |
 | `COMPleib_AC10`     | 11856.8722 |  2571321.13 |   216.8634 |    21586.34 % |   -0.08677 |     -0.02096 |       0.2 |    -0.01735 |
 | `COMPleibLIKE_tg1`  |     6.7670 |     10.5829 |     1.5639 |       56.39 % |    -0.1562 |     -0.05496 |       0.2 |    -0.03124 |
 | `LeaderFollower`    | 6133290.86 |  6188934.01 |     1.0091 |        0.91 % |   -0.03162 |     -0.02006 |       0.1 |   -0.003162 |
-| `RoomTemperature`   |    14.2695 |     14.2707 |     1.0001 |       0.008 % |    -0.1048 |     -0.05252 |         - |           - |
-| `SpringDumpers_x25` |     6.5927 |      7.4542 |     1.1307 |       13.07 % |   -0.08135 |     -0.05594 |       0.5 |    -0.04068 |
+| `RoomTemperature`   |    14.2695 |     14.2706 |     1.0001 |       0.008 % |    -0.1048 |     -0.05316 |       0.5 |    -0.05239 |
+| `SpringDampers_x25` |     6.5927 |      6.8210 |     1.0346 |        3.46 % |   -0.08135 |     -0.04116 |       0.5 |    -0.04068 |
 
 ### AC1 comparison with HIFOO
 
@@ -335,9 +334,9 @@ For the `COMPleib_AC1` benchmark, the SOFOpt result is compared with the static 
 | ------------------- | ------: | ---------: | ----------------: | ----------------------------------------------------------------- |
 | Full-state LQR      | 13.4735 |     1.0000 |           -0.5621 | Reference full-state controller.                                  |
 | HIFOO SOF reference |       - |          - |          -0.07959 | Static output feedback controller reported in the HIFOO paper.    |
-| SOFOpt SOF          | 14.3290 |     1.0635 |           -0.2845 | Static output feedback obtained by SOFOpt with `rho_alpha = 0.5`. |
+| SOFOpt SOF          | 14.3283 |     1.0634 |           -0.2812 | Static output feedback obtained by SOFOpt with `rho_alpha = 0.5`. |
 
-In this benchmark, SOFOpt obtains a static output feedback solution with a larger stability margin than the HIFOO controller reported in the paper. The SOFOpt cost is about `6.35 %` higher than the full-state LQR reference cost.
+In this benchmark, SOFOpt obtains a static output feedback solution with a larger stability margin than the HIFOO controller reported in the paper. The SOFOpt cost is about `6.34 %` higher than the full-state LQR reference cost.
 
 The AC1 figure also includes the state trajectories obtained using the HIFOO controller from the paper.
 
@@ -363,14 +362,14 @@ The `RoomTemperature` example shows a case where static output feedback closely 
   <img src="Examples/Image/RoomTemperature.svg" alt="Room temperature state comparison" width="720">
 </p>
 
-### SpringDumpers_x25
+### SpringDampers_x25
 
-The `SpringDumpers_x25` example considers a chain of 25 spring-damper systems with 5 control inputs and 10 measured outputs.
+The `SpringDampers_x25` example considers a chain of 25 spring-damper systems with 5 control inputs and 10 measured outputs.
 
-SOFOpt obtains a stabilizing static output feedback solution with about `13.07 %` cost increase with respect to the full-state LQR reference.
+SOFOpt obtains a stabilizing static output feedback solution with about `3.46 %` cost increase with respect to the full-state LQR reference.
 
 <p align="center">
-  <img src="Examples/Image/SpringDumpers_x25.svg" alt="Spring-damper state comparison" width="720">
+  <img src="Examples/Image/SpringDampers_x25.svg" alt="Spring-damper state comparison" width="720">
 </p>
 
 ### Notes
@@ -384,10 +383,11 @@ y = C*x
 instead of the full state.
 
 The `COMPleib_AC10` benchmark is significantly harder than `COMPleib_AC1`.
-With `beta = 200`, `r = 1e-5`, `c = 100` and `rho_alpha = 0.2`, SOFOpt
+With the default `energytrace` measure, `r = 1e-5`, `c = 100` and `rho_alpha = 0.2`, SOFOpt
 terminates with `XTOL_REACHED`, satisfies the requested spectral-abscissa
-constraint, and reduces the physical cost from approximately `18.2e6`
-obtained with `beta = 50` to approximately `2.57e6`.
+constraint, and reaches a physical cost of approximately `2.57e6`. The
+`logsumexp` measure needs `beta >= 200` for the same result; with `beta = 50`
+the cost is approximately `18.2e6`.
 
 The `LeaderFollower` example applies SOFOpt to a multi-agent setting in which each actuator uses only its three local measurements. The cost increase with respect to the full-state LQR reference is about `0.91 %`, while the spectral abscissa moves from approximately `-0.03162` to `-0.02006`, within the requested bound.
 
