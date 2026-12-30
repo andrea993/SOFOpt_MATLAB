@@ -42,6 +42,7 @@
 
 # Example data
 ac10.mat
+!Examples/ac10.mat
 
 # Executables
 *.exe

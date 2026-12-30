@@ -19,6 +19,8 @@
 clear;
 clc;
 close all;
+addpath(fileparts(fileparts(mfilename('fullpath'))));
+SOFOpt_require_control();
 
 %% Problem size
 
@@ -163,11 +165,11 @@ x0 = [q0; v0];
 %% Open-loop simulation with pulse input
 
 t = 0:0.05:30;
-u = zeros(n_inputs, length(t));
+u = zeros(length(t), n_inputs);
 
 % Pulse on first and last actuators
-u(1, 80:120) = 1.0;
-u(5, 180:230) = -0.8;
+u(80:120, 1) = 1.0;
+u(180:230, 5) = -0.8;
 
 [y, t, x] = lsim(sys, u, t, x0);
 
@@ -206,7 +208,8 @@ alpha_lqr = max(real(eig(A - B*Kx)));
 
 %% Static output feedback optimization
 
-Structure = ones(n_inputs, n_outputs, 'logical');
+ConstraintGain = false(n_inputs, n_outputs);
+ConstraintGainValues = zeros(n_inputs, n_outputs);
 
 % Recommended robust setting.
 % rho_alpha = 0.5 means:
@@ -217,7 +220,7 @@ Structure = ones(n_inputs, n_outputs, 'logical');
 opt = SOFOptimoptions;
 opt.rho_alpha = 0.5;
 
-SOF_res = SOFOpt(A, B, C, Q, R, x0, Structure, opt);
+SOF_res = SOFOpt(A, B, C, Q, R, x0, ConstraintGain, ConstraintGainValues, opt);
 Ky = SOF_res.Ky;
 init_cost = SOF_res.LQR_cost;
 optim_cost = SOF_res.Output_cost;
@@ -229,12 +232,12 @@ ss_lqr = ss(A - B*Kx, B, C, []);
 ss_ylqr = ss(A - B*Ky*C, B, C, []);
 
 tcl = 0:0.02:20;
-ucl = zeros(n_inputs, length(tcl));
+ucl = zeros(length(tcl), n_inputs);
 
 figure;
-lsimplot(ss_lqr, ucl, tcl, x0);
+SOFOpt_lsimplot(ss_lqr, ucl, tcl, x0);
 hold on;
-lsimplot(ss_ylqr, ucl, tcl, x0);
+SOFOpt_lsimplot(ss_ylqr, ucl, tcl, x0);
 hold off;
 title('Closed-loop comparison: full-state LQR vs static output feedback');
 legend('LQR', 'SOF');

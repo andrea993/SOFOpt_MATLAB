@@ -29,10 +29,12 @@
 clear;
 clc;
 close all;
+addpath(fileparts(fileparts(mfilename('fullpath'))));
+SOFOpt_require_control();
 
 %% Load COMPleib AC10 data
 
-mat_file = 'ac10.mat';
+mat_file = fullfile(fileparts(mfilename('fullpath')), 'ac10.mat');
 
 if ~isfile(mat_file)
     fprintf('ac10.mat not found locally.\n');
@@ -41,11 +43,11 @@ if ~isfile(mat_file)
     url = 'https://gitlab.mpi-magdeburg.mpg.de/mitchell/compleib/-/raw/master/ac10.mat';
 
     try
-        websave(mat_file, url);
+        SOFOpt_download_file(url, mat_file);
         fprintf('Downloaded ac10.mat successfully.\n');
     catch ME
         error(['Could not download ac10.mat automatically.\n', ...
-               'Download it manually from COMPleib and place it in the current folder.\n', ...
+               'Download it manually from COMPleib and place it in the Examples folder.\n', ...
                'Original error: %s'], ME.message);
     end
 end
@@ -109,14 +111,14 @@ x0 = x0 / norm(x0);
 % AC10 may be open-loop unstable, so keep the time horizon short.
 
 t = 0:0.01:5;
-u = zeros(n_inputs, length(t));
+u = zeros(length(t), n_inputs);
 
 if n_inputs >= 1
-    u(1, 80:130) = 1.0;
+    u(80:130, 1) = 1.0;
 end
 
 if n_inputs >= 2
-    u(2, 180:240) = -0.5;
+    u(180:240, 2) = -0.5;
 end
 
 try
@@ -153,7 +155,8 @@ alpha_lqr = max(real(eig(A - B*Kx)));
 
 %% OutputFeedback / YLQR optimization
 
-Structure = ones(n_inputs, n_outputs, 'logical');
+ConstraintGain = false(n_inputs, n_outputs);
+ConstraintGainValues = zeros(n_inputs, n_outputs);
 
 % AC10 is known to be hard. Start permissive.
 % Suggested sweep:
@@ -164,11 +167,14 @@ Structure = ones(n_inputs, n_outputs, 'logical');
 
 opt = SOFOptimoptions;
 opt.rho_alpha = 0.2;
-opt.beta = 50;
-opt.r = 1e-4;
+% AC10 is sensitive to the spectral-abscissa smoothing scale. A sweep over
+% beta, r and c showed that beta >= 200 avoids the poor local result reached
+% with beta = 50, while r and c have little influence in this region.
+opt.beta = 200;
+opt.r = 1e-5;
 opt.c = 100;
 
-SOF_res = SOFOpt(A, B, C, Q, R, x0, Structure, opt);
+SOF_res = SOFOpt(A, B, C, Q, R, x0, ConstraintGain, ConstraintGainValues, opt);
 Ky = SOF_res.Ky;
 init_cost = SOF_res.LQR_cost;
 optim_cost = SOF_res.Output_cost;
@@ -183,12 +189,12 @@ ss_ylqr = ss(A - B*Ky*C, B, C, []);
 %% Closed-loop zero-input comparison
 
 tcl = 0:0.01:10;
-ucl = zeros(n_inputs, length(tcl));
+ucl = zeros(length(tcl), n_inputs);
 
 figure;
-lsimplot(ss_lqr, ucl, tcl, x0);
+SOFOpt_lsimplot(ss_lqr, ucl, tcl, x0);
 hold on;
-lsimplot(ss_ylqr, ucl, tcl, x0);
+SOFOpt_lsimplot(ss_ylqr, ucl, tcl, x0);
 hold off;
 title('AC10 closed-loop comparison');
 legend('Full-state LQR', 'YLQR SOF');

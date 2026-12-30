@@ -20,6 +20,8 @@
 clear;
 clc;
 close all;
+addpath(fileparts(fileparts(mfilename('fullpath'))));
+SOFOpt_require_control();
 
 %% Plant matrices: COMPleib AC1
 
@@ -92,11 +94,11 @@ x0 = ones(n_states,1);
 %% Open-loop simulation
 
 t = 0:0.01:10;
-u = zeros(n_inputs, length(t));
+u = zeros(length(t), n_inputs);
 
-u(1, 100:180) = 1.0;
-u(2, 250:330) = -0.5;
-u(3, 400:460) = 0.8;
+u(100:180, 1) = 1.0;
+u(250:330, 2) = -0.5;
+u(400:460, 3) = 0.8;
 
 [y, t, x] = lsim(sys, u, t, x0);
 
@@ -126,14 +128,15 @@ alpha_lqr = max(real(eig(A - B*Kx)));
 
 %% OutputFeedback / YLQR optimization
 
-Structure = ones(n_inputs, n_outputs, 'logical');
+ConstraintGain = false(n_inputs, n_outputs);
+ConstraintGainValues = zeros(n_inputs, n_outputs);
 
 % For this benchmark start with a permissive margin.
 % Then increase to 0.1, 0.5, 1.0 after verifying convergence.
 opt = SOFOptimoptions;
 opt.rho_alpha = 0.5;
 
-SOF_res = SOFOpt(A, B, C, Q, R, x0, Structure, opt);
+SOF_res = SOFOpt(A, B, C, Q, R, x0, ConstraintGain, ConstraintGainValues, opt);
 Ky = SOF_res.Ky;
 init_cost = SOF_res.LQR_cost;
 optim_cost = SOF_res.Output_cost;
@@ -149,13 +152,13 @@ ss_hifoo = ss(A - B*Ky_hifoo*C, B, C, []);
 %% Closed-loop zero-input comparison
 
 tcl = 0:0.01:10;
-ucl = zeros(n_inputs, length(tcl));
+ucl = zeros(length(tcl), n_inputs);
 
 figure;
-lsimplot(ss_lqr, ucl, tcl, x0);
+SOFOpt_lsimplot(ss_lqr, ucl, tcl, x0);
 hold on;
-lsimplot(ss_ylqr, ucl, tcl, x0);
-lsimplot(ss_hifoo, ucl, tcl, x0);
+SOFOpt_lsimplot(ss_ylqr, ucl, tcl, x0);
+SOFOpt_lsimplot(ss_hifoo, ucl, tcl, x0);
 hold off;
 title('AC1 closed-loop comparison');
 legend('Full-state LQR', 'SOFOpt', 'HIFOO SOF reference');

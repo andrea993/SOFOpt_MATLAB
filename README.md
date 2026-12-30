@@ -4,14 +4,14 @@
 
 - [SOFOpt\_MATLAB](#sofopt_matlab)
   - [Table of contents](#table-of-contents)
-  - [A MATLAB interface for SOFOpt](#a-matlab-interface-for-sofopt)
+  - [A MATLAB and GNU Octave interface for SOFOpt](#a-matlab-and-gnu-octave-interface-for-sofopt)
   - [Usage](#usage)
     - [`SOFOpt`](#sofopt)
       - [Syntax](#syntax)
       - [Basic usage](#basic-usage)
-      - [Sparsity structure](#sparsity-structure)
+      - [Fixed gain constraints](#fixed-gain-constraints)
       - [Optimization options](#optimization-options)
-      - [Sparsity structure and options](#sparsity-structure-and-options)
+      - [Fixed gain constraints and options](#fixed-gain-constraints-and-options)
       - [Output structure](#output-structure)
     - [`SOFOptimoptions`](#sofoptimoptions)
       - [Syntax](#syntax-1)
@@ -30,15 +30,16 @@
   - [Releases and prebuilt binaries](#releases-and-prebuilt-binaries)
   - [Clone and build](#clone-and-build)
     - [Build the SOFOpt engine](#build-the-sofopt-engine)
-    - [Configure MATLAB MEX](#configure-matlab-mex)
-    - [Build the MATLAB interface](#build-the-matlab-interface)
+    - [Runtime requirements](#runtime-requirements)
+    - [Configure MEX](#configure-mex)
+    - [Build the MATLAB or Octave interface](#build-the-matlab-or-octave-interface)
 
 
-## A MATLAB interface for SOFOpt 
+## A MATLAB and GNU Octave interface for SOFOpt
 
-This repository provides a MATLAB interface for the **[SOFOpt](http://github.com/andrea993/SOFOpt)** engine. The interface, currently, has been teston on MATLAB under `Windows` and `Linux`.
+This repository provides a common MATLAB and GNU Octave interface for the **[SOFOpt](http://github.com/andrea993/SOFOpt)** engine. MATLAB is supported on Windows and Linux. GNU Octave is supported on Linux and requires the `control` package.
 
-SOFOpt is aimed at solving structured continuous-time static output feedback LQR problems. Given the continuous-time system
+SOFOpt is aimed at solving constrained continuous-time static output feedback LQR problems. Given the continuous-time system
 
 $$
 \dot{x} = A x + B u,
@@ -68,21 +69,34 @@ $$
 J(x_0) = \int_0^\infty \left(x^\top Q x + u^\top R u\right) dt,
 $$
 
-for a given initial condition (x(0) = x_0), possibly subject to a prescribed sparsity structure on (K_y).
+for a given initial condition (x(0) = x_0), possibly subject to fixed-value constraints on selected entries of (K_y).
 
-A structured static output feedback constraint has the form
+A fixed-value constraint has the form
 
 $$
-\mathrm{structure}[i,j] = 0 \Rightarrow K_y[i,j] = 0.
+\mathrm{constraintGain}[i,j] = 1 \Rightarrow
+K_y[i,j] = \mathrm{constraintValues}[i,j].
 $$
+
+A sparsity structure is the special case in which the constrained entries are
+fixed to zero.
 
 Since static output feedback optimization is generally nonconvex and NP-hard, SOFOpt does not guarantee the global optimum for every problem instance. Instead, it tries to compute a practical stabilizing solution by using the full-state LQR solution as a reference and starting point for the nonlinear optimization process.
+
+The nonlinear objective minimizes the smooth regularized SOF cost after
+centering it by the constant full-state LQR cost. This constant shift leaves
+the mathematical minimizer and gradient unchanged, while improving the
+numerical scale seen by SLSQP. The LQR solution is also used as a starting
+point, a conditioning aid, and the reference used to define the requested
+spectral-abscissa margin. The reported
+`LQR_cost` and `Output_cost` are physical, unregularized costs recomputed by
+MATLAB/Octave from the Riccati and Lyapunov equations.
 
 More details on the numerical method and the C++ engine can be found in the **[SOFOpt README](https://github.com/andrea993/SOFOpt/blob/main/README.md)**.
 
 ## Usage
 
-The MATLAB interface provides two main functions:
+The MATLAB/Octave interface provides two main functions:
 
 ```matlab
 SOFOpt()
@@ -97,9 +111,9 @@ Static output feedback optimization for continuous-time systems.
 
 ```matlab
 optim_out = SOFOpt(A,B,C,Q,R,X0)
-optim_out = SOFOpt(A,B,C,Q,R,X0,structure)
 optim_out = SOFOpt(A,B,C,Q,R,X0,opt)
-optim_out = SOFOpt(A,B,C,Q,R,X0,structure,opt)
+optim_out = SOFOpt(A,B,C,Q,R,X0,constraintGain,constraintValues)
+optim_out = SOFOpt(A,B,C,Q,R,X0,constraintGain,constraintValues,opt)
 ```
 
 #### Basic usage
@@ -120,27 +134,44 @@ u     = -Ky*y
 
 where `Ky` is the static output feedback gain optimized by SOFOpt.
 
-#### Sparsity structure
+#### Fixed gain constraints
 
 ```matlab
-optim_out = SOFOpt(A,B,C,Q,R,X0,structure)
+optim_out = SOFOpt(A,B,C,Q,R,X0,constraintGain,constraintValues)
 ```
 
-imposes a sparsity pattern on `Ky`.
+fixes selected entries of `Ky` to prescribed values.
 
-The matrix `structure` must be a logical matrix with the same size as `Ky`. Entries equal to `false` are fixed to zero, while entries equal to `true` are optimized.
+`constraintGain` must be a logical matrix with the same size as `Ky`.
+`constraintValues` must be a finite real double matrix of the same size.
+Entries for which `constraintGain` is `true` are fixed to the corresponding
+entry of `constraintValues`; entries for which it is `false` remain free.
 
 Equivalently,
 
 $$
-\mathrm{size}(\mathrm{structure}) = \mathrm{size}(K_y),
+\mathrm{constraintGain}[i,j] = 1 \Rightarrow
+K_y[i,j] = \mathrm{constraintValues}[i,j].
 $$
 
-and
+For example, this fixes `Ky(1,1)` to `0.25` and `Ky(2,2)` to zero:
 
-$$
-\mathrm{structure}[i,j] = 0 \Rightarrow K_y[i,j] = 0.
-$$
+```matlab
+constraintGain = logical([1 0; 0 1]);
+constraintValues = [0.25 0; 0 0];
+optim_out = SOFOpt(A,B,C,Q,R,X0,constraintGain,constraintValues);
+```
+
+To recover the previous sparsity-mask behavior, convert a logical
+`structure` matrix with:
+
+```matlab
+constraintGain = ~structure;
+constraintValues = zeros(size(structure));
+```
+
+The former calls with `structure` as the only extra matrix are still accepted
+for backward compatibility and emit a deprecation warning.
 
 #### Optimization options
 
@@ -158,13 +189,28 @@ opt = SOFOptimoptions();
 
 and then modified before calling `SOFOpt`.
 
-#### Sparsity structure and options
+To start the numerical search from an arbitrary full-state gain, set `Kx0`:
 
 ```matlab
-optim_out = SOFOpt(A,B,C,Q,R,X0,structure,opt)
+opt = SOFOptimoptions();
+opt.Kx0 = Kx_initial;  % size(B,2)-by-size(A,1)
+optim_out = SOFOpt(A,B,C,Q,R,X0,opt);
 ```
 
-uses both a prescribed sparsity structure and user-defined optimization options.
+`Kx0` is only the numerical starting point and does not need to stabilize the
+plant. Leaving it empty retains the historical full-state LQR initialization.
+The LQR solution continues to define the reference cost, preconditioner,
+spectral-abscissa bound, and smooth regularization.
+Options structures produced by older wrapper versions, which have no `Kx0`
+field, are interpreted as if `Kx0=[]`.
+
+#### Fixed gain constraints and options
+
+```matlab
+optim_out = SOFOpt(A,B,C,Q,R,X0,constraintGain,constraintValues,opt)
+```
+
+uses both fixed-value gain constraints and user-defined optimization options.
 
 #### Output structure
 
@@ -174,8 +220,8 @@ The returned structure `optim_out` contains the following fields:
 | ------------- | -------------------------------------------------- |
 | `Ky`          | Optimized static output feedback gain.             |
 | `Kx`          | Equivalent state feedback gain, with `Kx = Ky*C`.  |
-| `LQR_cost`    | Cost `J(X0)` obtained with full-state LQR.         |
-| `Output_cost` | Cost `J(X0)` obtained with static output feedback. |
+| `LQR_cost`    | Physical cost `J(X0)` obtained with full-state LQR and recomputed from the Riccati solution. |
+| `Output_cost` | Physical, unregularized cost `J(X0)` obtained with static output feedback and recomputed from a Lyapunov equation. |
 | `Result`      | Optimization result string returned by NLopt.      |
 
 ### `SOFOptimoptions`
@@ -196,6 +242,7 @@ opt.rho_alpha     = 0.1;
 opt.beta          = 100;
 opt.r             = 1e-5;
 opt.c             = 500;
+opt.Kx0           = [];
 ```
 
 #### Option fields
@@ -207,6 +254,7 @@ opt.c             = 500;
 | `beta`          | `100`   | Softmax smoothing parameter for the spectral abscissa. Larger values give a closer approximation to `max(real(eig(Acl)))`, while smaller values give a smoother but less accurate approximation.                                                                           |
 | `r`             | `1e-5`  | Relative safety shift used in the smoothed performance index. It affects where the smooth cost extension starts penalizing unsafe or high-cost regions.                                                                                                                    |
 | `c`             | `500`   | Smoothing ratio for the performance index. It controls the sharpness of the transition in the smooth cost extension near unstable or numerically critical regions.                                                                                                         |
+| `Kx0`           | `[]`    | Optional full-state gain used as the numerical starting point. A nonempty value must be a finite real `size(B,2)`-by-`size(A,1)` matrix. It may be unstable. An empty value uses the full-state LQR gain.                                                                    |
 
 #### Practical notes
 
@@ -226,7 +274,7 @@ is usually recommended.
 
 ## Interface
 
-SOFOpt can be called from MATLAB in two different ways:
+SOFOpt can be called from MATLAB or GNU Octave in two different ways:
 
 1. through an external executable;
 2. through a directly linked dynamic library.
@@ -237,9 +285,19 @@ This choice is intentional. MATLAB loads its own runtime libraries, including BL
 
 The repository also includes `SOFOpt_mex.mex`, which calls the SOFOpt dynamic library directly. This mode can be faster and more direct, but it is more sensitive to library conflicts and usually requires more careful build and linking strategies. For this reason, the executable interface is recommended for standard use.
 
+The gateways and the SOFOpt engine must be built from matching versions: do not
+combine them with an engine or gateway from v0.1.0, whose C interface and wire
+protocol are different.
+
+Both gateways support `opt.Kx0`. The executable
+gateway uses the LQR-initialized request when `Kx0` is empty and switches to
+the `ArbitraryKx0` protocol only when a custom gain is supplied. The direct
+MEX gateway similarly calls `Optim_KxOut_C` for an empty `Kx0` and
+the new `Optim_KxOut_WithKx0_C` entry point for a nonempty value.
+
 ## Examples and benchmark
 
-The repository includes examples and benchmark problems showing the behavior of SOFOpt on structured static output feedback problems.
+The repository includes examples and benchmark problems showing the behavior of SOFOpt on constrained static output feedback problems. The examples automatically load the GNU Octave `control` package and use portable plotting and state-transformation helpers, so the same files run in MATLAB and Octave.
 
 
 ### Available examples
@@ -262,11 +320,11 @@ For continuous-time systems, the closed loop is stable when the spectral absciss
 | Example             |   LQR cost | SOFOpt cost | Cost ratio | Cost increase |  LQR alpha | SOFOpt alpha | rho_alpha | Alpha bound |
 | ------------------- | ---------: | ----------: | ---------: | ------------: | ---------: | -----------: | --------: | ----------: |
 | `COMPleib_AC1`      |    13.4735 |     14.3290 |     1.0635 |        6.35 % |    -0.5621 |      -0.2845 |       0.5 |     -0.2810 |
-| `COMPleib_AC10`     | 11856.8723 | 18115909.26 |  1527.8826 |   152688.26 % |   -0.08677 |     -0.02844 |       0.2 |    -0.01735 |
+| `COMPleib_AC10`     | 11856.8722 |  2571321.13 |   216.8634 |    21586.34 % |   -0.08677 |     -0.02096 |       0.2 |    -0.01735 |
 | `COMPleibLIKE_tg1`  |     6.7670 |     10.5829 |     1.5639 |       56.39 % |    -0.1562 |     -0.05496 |       0.2 |    -0.03124 |
-| `LeaderFollower`    | 6021674.93 |  6108327.78 |     1.0144 |        1.44 % | -8.595e-05 |     -0.01678 |         - |           - |
+| `LeaderFollower`    | 6133290.86 |  6188934.01 |     1.0091 |        0.91 % |   -0.03162 |     -0.02006 |       0.1 |   -0.003162 |
 | `RoomTemperature`   |    14.2695 |     14.2707 |     1.0001 |       0.008 % |    -0.1048 |     -0.05252 |         - |           - |
-| `SpringDumpers_x25` |     6.5927 |      7.9495 |     1.2058 |       20.58 % |   -0.08135 |     -0.06245 |       0.5 |    -0.04068 |
+| `SpringDumpers_x25` |     6.5927 |      7.4542 |     1.1307 |       13.07 % |   -0.08135 |     -0.05594 |       0.5 |    -0.04068 |
 
 ### AC1 comparison with HIFOO
 
@@ -308,7 +366,7 @@ The `RoomTemperature` example shows a case where static output feedback closely 
 
 The `SpringDumpers_x25` example considers a chain of 25 spring-damper systems with 5 control inputs and 10 measured outputs.
 
-SOFOpt obtains a stabilizing static output feedback solution with about `20.58 %` cost increase with respect to the full-state LQR reference.
+SOFOpt obtains a stabilizing static output feedback solution with about `13.07 %` cost increase with respect to the full-state LQR reference.
 
 <p align="center">
   <img src="Examples/Image/SpringDumpers_x25.svg" alt="Spring-damper state comparison" width="720">
@@ -324,13 +382,19 @@ y = C*x
 
 instead of the full state.
 
-The `COMPleib_AC10` benchmark is significantly harder than `COMPleib_AC1`. In this case, SOFOpt finds a stabilizing solution satisfying the requested spectral-abscissa constraint, but with a much larger cost than the full-state LQR reference.
+The `COMPleib_AC10` benchmark is significantly harder than `COMPleib_AC1`.
+With `beta = 200`, `r = 1e-5`, `c = 100` and `rho_alpha = 0.2`, SOFOpt
+terminates with `XTOL_REACHED`, satisfies the requested spectral-abscissa
+constraint, and reduces the physical cost from approximately `18.2e6`
+obtained with `beta = 50` to approximately `2.57e6`.
 
-The `LeaderFollower` example shows that SOFOpt can also improve the closed-loop decay rate in a multi-agent setting. In this case, the spectral abscissa moves from approximately `-8.595e-05` to `-0.01678`, with only about `1.44 %` cost increase.
+The `LeaderFollower` example applies SOFOpt to a multi-agent setting in which each actuator uses only its three local measurements. The cost increase with respect to the full-state LQR reference is about `0.91 %`, while the spectral abscissa moves from approximately `-0.03162` to `-0.02006`, within the requested bound.
 
 ## Releases and prebuilt binaries
 
 Prebuilt binary packages are available from the GitHub [Releases page](https://github.com/andrea993/SOFOpt_MATLAB/releases) for Windows and Linux.
+
+MEX files are runtime-specific: a gateway built by MATLAB should not be assumed to load in GNU Octave, or vice versa. For Octave, build the gateways locally with `SOFOpt_Build()`.
 
 ## Clone and build
 
@@ -349,7 +413,7 @@ git submodule update --init --recursive
 
 ### Build the SOFOpt engine
 
-Before building the MATLAB interface, the SOFOpt C++ engine must be built.
+Before building the MATLAB/Octave interface, the SOFOpt C++ engine must be built.
 
 Enter the `SOFOpt` submodule directory:
 
@@ -373,9 +437,27 @@ cmake --build out/build/SOFOpt-MSVC
 
 For additional build options, dependencies, and platform-specific details, see the **[SOFOpt README](https://github.com/andrea993/SOFOpt/blob/main/README.md)**.
 
-### Configure MATLAB MEX
+### Runtime requirements
 
-The MATLAB interface is built using `mex`, so MATLAB must be configured with a supported C compiler.
+MATLAB requires the Control System Toolbox to run the examples and tests.
+
+GNU Octave requires the `control` package and the development tools that provide `mkoctfile`. Verify the package with:
+
+```octave
+pkg list control
+```
+
+If it is not installed, install it from Octave Forge:
+
+```octave
+pkg install -forge control
+```
+
+The examples call `SOFOpt_require_control` and load the package automatically.
+
+### Configure MEX
+
+In MATLAB, configure a supported C compiler from the command window:
 
 From the MATLAB command window, run:
 
@@ -385,15 +467,17 @@ mex -setup c
 
 On Linux, this usually selects `gcc`. On Windows, this usually requires a supported Microsoft Visual Studio / MSVC compiler installation.
 
-### Build the MATLAB interface
+GNU Octave uses `mkoctfile --mex` automatically. On Debian/Ubuntu systems, `mkoctfile` is commonly supplied by the `octave-dev` package.
 
-From the root directory of this repository, run in MATLAB:
+### Build the MATLAB or Octave interface
+
+From the root directory of this repository, run the same command in MATLAB or GNU Octave:
 
 ```matlab
 SOFOpt_Build()
 ```
 
-The build script compiles the MATLAB MEX gateways and configures the path to the SOFOpt executable.
+The build script detects the active runtime, uses `mex` in MATLAB or `mkoctfile --mex` in Octave, and configures the path to the SOFOpt executable.
 
 On Linux, it expects the SOFOpt engine to have been built in:
 
@@ -421,7 +505,7 @@ SOFOpt/out/build/SOFOpt-MSVC/bin/solver_exec.exe
 SOFOpt/out/build/SOFOpt-MSVC/lib/SOFOpt_Lib.lib
 ```
 
-The build generates two MATLAB gateways:
+The build generates two MEX gateways:
 
 | File               | Description                                                                        |
 | ------------------ | ---------------------------------------------------------------------------------- |
@@ -429,4 +513,10 @@ The build generates two MATLAB gateways:
 | `SOFOpt_mex.mex*`  | Direct dynamic-library interface. It links directly against `SOFOpt_Lib`.          |
 
 The executable interface is the recommended one because it isolates the SOFOpt runtime from the MATLAB runtime. This is useful because MATLAB can load its own numerical libraries, such as BLAS and LAPACK implementations, which may conflict with the libraries used by SOFOpt.
+
+To remove gateways generated by either runtime, run:
+
+```matlab
+SOFOpt_Clean()
+```
 

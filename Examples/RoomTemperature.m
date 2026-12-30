@@ -1,5 +1,8 @@
 % Create a 10-state system with reduced outputs
 % System represents coupled oscillators with position and velocity states
+addpath(fileparts(fileparts(mfilename('fullpath'))));
+SOFOpt_require_control();
+
 n_states = 10;
 n_inputs = 3;     % Three control inputs
 n_outputs = 4;    % Four measured outputs
@@ -51,10 +54,10 @@ x0 = ones(n_states, 1);
 
 % Simulation parameters
 t = 0:0.1:20;
-u = zeros(n_inputs, length(t));
+u = zeros(length(t), n_inputs);
 
 % Add a pulse input to first input channel
-u(1, 50:70) = 1;
+u(50:70, 1) = 1;
 
 % Simulate system
 [y, t, x] = lsim(sys, u, t, x0);
@@ -79,12 +82,13 @@ Q =  eye(size(A,1));
 R = eye(size(B,2));
 
 Kx = lqr(A, B, Q, R);
-Structure = ones(n_inputs, n_outputs, 'logical');
+ConstraintGain = false(n_inputs, n_outputs);
+ConstraintGainValues = zeros(n_inputs, n_outputs);
 
 opt = SOFOptimoptions;
 opt.rho_alpha = 0.5;
 
-SOF_res = SOFOpt(A, B, C, Q, R, x0, Structure, opt);
+SOF_res = SOFOpt(A, B, C, Q, R, x0, ConstraintGain, ConstraintGainValues, opt);
 Ky = SOF_res.Ky;
 init_cost = SOF_res.LQR_cost;
 optim_cost = SOF_res.Output_cost;
@@ -93,10 +97,10 @@ ss_lqr = ss(A - B*Kx, B, C, []);
 ss_ylqr = ss(A - B*Ky*C, B, C, []);
 
 t = 0:0.05:1;
-u = zeros(n_inputs, length(t));
-lsimplot(ss_lqr, u, t, x0)
+u = zeros(length(t), n_inputs);
+SOFOpt_lsimplot(ss_lqr, u, t, x0)
 hold on;
-lsimplot(ss_ylqr, u, t, x0); legend;
+SOFOpt_lsimplot(ss_ylqr, u, t, x0); legend;
 hold off;
 
 % Display the results

@@ -8,6 +8,7 @@ function opt = SOFOptimoptions()
 %       opt.beta         = 100;
 %       opt.r            = 1e-5;
 %       opt.c            = 500;
+%       opt.Kx0          = [];
 %
 %   Fields:
 %
@@ -56,6 +57,14 @@ function opt = SOFOptimoptions()
 %       stability boundary or high-cost regions. Larger values give a sharper
 %       transition; smaller values give a smoother transition.
 %
+%   Kx0
+%       Optional initial full-state gain used to start the numerical search.
+%       Leave empty to retain the historical LQR initialization. Otherwise,
+%       supply a finite real matrix of size size(B,2)-by-size(A,1).
+%       Kx0 need not stabilize the plant. It changes only the optimization
+%       starting point; the LQR controller still defines the reference cost,
+%       preconditioner, spectral-abscissa bound and smooth regularization.
+%
 %   Practical guideline:
 %
 %       The default values are intended to be a robust starting point.
@@ -69,5 +78,6 @@ opt.rho_alpha = 0.1;
 opt.beta = 100;
 opt.r = 1e-5;
 opt.c = 500;
+opt.Kx0 = [];
 end
 

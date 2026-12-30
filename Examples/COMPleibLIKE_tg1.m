@@ -27,6 +27,8 @@
 clear;
 clc;
 close all;
+addpath(fileparts(fileparts(mfilename('fullpath'))));
+SOFOpt_require_control();
 
 %% Dimensions
 
@@ -163,10 +165,10 @@ x0 = x0 / norm(x0);
 %% Open-loop simulation
 
 t = 0:0.01:25;
-u = zeros(n_inputs, length(t));
+u = zeros(length(t), n_inputs);
 
-u(1, 200:350) = 1.0;
-u(2, 600:750) = -0.6;
+u(200:350, 1) = 1.0;
+u(600:750, 2) = -0.6;
 
 try
     [y, t, x] = lsim(sys, u, t, x0);
@@ -208,14 +210,15 @@ alpha_lqr = max(real(eig(A - B*Kx)));
 
 %% OutputFeedback / YLQR optimization
 
-Structure = ones(n_inputs, n_outputs, 'logical');
+ConstraintGain = false(n_inputs, n_outputs);
+ConstraintGainValues = zeros(n_inputs, n_outputs);
 
 % Recommended default for intermediate benchmarks.
 % This asks for at least half of the full-state LQR spectral margin.
 opt = SOFOptimoptions;
 opt.rho_alpha = 0.2;
 
-SOF_res = SOFOpt(A, B, C, Q, R, x0, Structure, opt);
+SOF_res = SOFOpt(A, B, C, Q, R, x0, ConstraintGain, ConstraintGainValues, opt);
 Ky = SOF_res.Ky;
 init_cost = SOF_res.LQR_cost;
 optim_cost = SOF_res.Output_cost;
@@ -230,12 +233,12 @@ ss_ylqr = ss(A - B*Ky*C, B, C, []);
 %% Closed-loop zero-input comparison
 
 tcl = 0:0.01:20;
-ucl = zeros(n_inputs, length(tcl));
+ucl = zeros(length(tcl), n_inputs);
 
 figure;
-lsimplot(ss_lqr, ucl, tcl, x0);
+SOFOpt_lsimplot(ss_lqr, ucl, tcl, x0);
 hold on;
-lsimplot(ss_ylqr, ucl, tcl, x0);
+SOFOpt_lsimplot(ss_ylqr, ucl, tcl, x0);
 hold off;
 title('TG-like closed-loop comparison');
 legend('Full-state LQR', 'YLQR SOF');

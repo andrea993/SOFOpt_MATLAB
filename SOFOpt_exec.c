@@ -17,6 +17,7 @@
 #endif
 
 #define OF_MAGIC ((uint32_t)0x3142464fU)
+#define OF_MAGIC_WITH_KX0 ((uint32_t)0x3242464fU)
 #define OF_SUCCESS 0
 #define DEBUG 0
 
@@ -28,7 +29,7 @@
 
 static void printHelp(void)
 {
-    mexPrintf("Usage: [Kx_out, Ky_out, init_cost, optim_cost, result] = OutputFeedback_exec(A, B, C, Q, R, X0, Structure, use_P_precond, rho_alpha, beta, r, c)\n");
+    mexPrintf("Usage: [Kx_out, Ky_out, init_cost, optim_cost, result] = SOFOpt_exec(A, B, C, Q, R, X0, ConstraintGain, ConstraintGainValues, use_P_precond, rho_alpha, beta, r, c, Kx0)\n");
     mexPrintf("Inputs:\n");
     mexPrintf("  A: State matrix (real double square matrix)\n");
     mexPrintf("  B: Input matrix (real double matrix with rows matching A)\n");
@@ -36,12 +37,14 @@ static void printHelp(void)
     mexPrintf("  Q: State weighting matrix (real double square matrix matching A dimensions)\n");
     mexPrintf("  R: Input weighting matrix (real double matrix)\n");
     mexPrintf("  X0: Initial state vector (real double vector)\n");
-    mexPrintf("  Structure: Logical matrix defining the structure of the feedback gain\n");
+    mexPrintf("  ConstraintGain: Logical mask; true entries of Ky are fixed\n");
+    mexPrintf("  ConstraintGainValues: Real matrix containing the fixed Ky values\n");
     mexPrintf("  use_P_precond: use P ARE matrix as preconditioner (logical scalar, optional)\n");
     mexPrintf("  rho_alpha: spectral abscissa safety ratio (double scalar, optional, default 1e-6)\n");
     mexPrintf("  beta: spectral abscissa smoothing softmax parameter (double scalar, optional, default 100)\n");
     mexPrintf("  r: Performance index relative safety shift (double scalar, optional, default 1e-5)\n");
     mexPrintf("  c: Performance index smoothing ratio (double scalar, optional, default 500)\n");
+    mexPrintf("  Kx0: optional initial full-state gain, empty or size(B,2)-by-size(A,1)\n");
     mexPrintf("Outputs:\n");
     mexPrintf("  Kx_out: State feedback gain matrix of the output feedback solution\n");
     mexPrintf("  Ky_out: Output feedback gain matrix\n");
@@ -73,13 +76,17 @@ static void readOrFail(FILE *stream, void *data, size_t size, size_t count, cons
 
 static void validateInputs(int nlhs, int nrhs, const mxArray *prhs[])
 {
+    mwSize i;
+    mwSize constraintValueCount;
+    double *constraintValues;
+
     if (nrhs == 0) {
         printHelp();
         return;
     }
 
-    if (nrhs < 7 || nrhs > 12) {
-        mexErrMsgIdAndTxt("OutputFeedback_exec:invalidNumInputs", "Seven to twelve input arguments required.");
+    if (nrhs < 8 || nrhs > 14) {
+        mexErrMsgIdAndTxt("SOFOpt_exec:invalidNumInputs", "Eight to fourteen input arguments required.");
     }
     if (nlhs < 4 || nlhs > 5) {
         mexErrMsgIdAndTxt("OutputFeedback_exec:invalidNumOutputs", "Four or five output arguments required.");
@@ -95,27 +102,52 @@ static void validateInputs(int nlhs, int nrhs, const mxArray *prhs[])
     }
 
     if (!mxIsLogical(prhs[6])) {
-        mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "Structure must be a logical matrix.");
+        mexErrMsgIdAndTxt("SOFOpt_exec:InvalidInput", "ConstraintGain must be a logical matrix.");
     }
 
-    if (nrhs >= 8 && !mxIsLogicalScalar(prhs[7])) {
-        mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "use_P_precond must be a logical scalar.");
+    if (!mxIsDouble(prhs[7]) || mxIsComplex(prhs[7])) {
+        mexErrMsgIdAndTxt("SOFOpt_exec:InvalidInput", "ConstraintGainValues must be a real double matrix.");
     }
-    if (nrhs >= 9 &&
-        (!mxIsDouble(prhs[8]) || mxIsComplex(prhs[8]) || mxGetNumberOfElements(prhs[8]) != 1)) {
-        mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "rho_alpha must be a real double scalar.");
+    constraintValueCount = mxGetNumberOfElements(prhs[7]);
+    constraintValues = mxGetPr(prhs[7]);
+    for (i = 0; i < constraintValueCount; ++i) {
+        if (!mxIsFinite(constraintValues[i])) {
+            mexErrMsgIdAndTxt("SOFOpt_exec:InvalidInput", "ConstraintGainValues must contain only finite values.");
+        }
+    }
+
+    if (nrhs >= 9 && !mxIsLogicalScalar(prhs[8])) {
+        mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "use_P_precond must be a logical scalar.");
     }
     if (nrhs >= 10 &&
         (!mxIsDouble(prhs[9]) || mxIsComplex(prhs[9]) || mxGetNumberOfElements(prhs[9]) != 1)) {
-        mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "beta must be a real double scalar.");
+        mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "rho_alpha must be a real double scalar.");
     }
     if (nrhs >= 11 &&
         (!mxIsDouble(prhs[10]) || mxIsComplex(prhs[10]) || mxGetNumberOfElements(prhs[10]) != 1)) {
-        mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "r must be a real double scalar.");
+        mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "beta must be a real double scalar.");
     }
     if (nrhs >= 12 &&
         (!mxIsDouble(prhs[11]) || mxIsComplex(prhs[11]) || mxGetNumberOfElements(prhs[11]) != 1)) {
+        mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "r must be a real double scalar.");
+    }
+    if (nrhs >= 13 &&
+        (!mxIsDouble(prhs[12]) || mxIsComplex(prhs[12]) || mxGetNumberOfElements(prhs[12]) != 1)) {
         mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "c must be a real double scalar.");
+    }
+    if (nrhs >= 14) {
+        mwSize kx0Count;
+        double *kx0Values;
+        if (!mxIsDouble(prhs[13]) || mxIsComplex(prhs[13])) {
+            mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "Kx0 must be an empty or finite real double matrix.");
+        }
+        kx0Count = mxGetNumberOfElements(prhs[13]);
+        kx0Values = mxGetPr(prhs[13]);
+        for (i = 0; i < kx0Count; ++i) {
+            if (!mxIsFinite(kx0Values[i])) {
+                mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "Kx0 must contain only finite values.");
+            }
+        }
     }
 }
 
@@ -126,7 +158,8 @@ static void checkDimensions(
     int32_t Q_rows, int32_t Q_cols,
     int32_t R_rows, int32_t R_cols,
     int32_t X0_size,
-    int32_t Structure_rows, int32_t Structure_cols)
+    int32_t ConstraintGain_rows, int32_t ConstraintGain_cols,
+    int32_t ConstraintGainValues_rows, int32_t ConstraintGainValues_cols)
 {
     if (A_rows != A_cols) {
         mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "Matrix A must be square.");
@@ -146,8 +179,11 @@ static void checkDimensions(
     if (X0_size != A_rows) {
         mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "X0 length must match the number of states.");
     }
-    if (Structure_rows != B_cols || Structure_cols != C_rows) {
-        mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "Structure must have size size(B,2) x size(C,1).");
+    if (ConstraintGain_rows != B_cols || ConstraintGain_cols != C_rows) {
+        mexErrMsgIdAndTxt("SOFOpt_exec:InvalidInput", "ConstraintGain must have size size(B,2) x size(C,1).");
+    }
+    if (ConstraintGainValues_rows != B_cols || ConstraintGainValues_cols != C_rows) {
+        mexErrMsgIdAndTxt("SOFOpt_exec:InvalidInput", "ConstraintGainValues must have size size(B,2) x size(C,1).");
     }
 }
 
@@ -168,7 +204,7 @@ static void writeLogicalMatrix(FILE *stream, const mxArray *array)
         buffer[i] = logicalData[i] ? 1U : 0U;
     }
 
-    writeOrFail(stream, buffer, sizeof(uint8_t), (size_t)count, "Unable to write Structure payload to solver process.");
+    writeOrFail(stream, buffer, sizeof(uint8_t), (size_t)count, "Unable to write ConstraintGain payload to solver process.");
     mxFree(buffer);
 }
 
@@ -626,8 +662,13 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     int32_t R_rows;
     int32_t R_cols;
     int32_t X0_size;
-    int32_t Structure_rows;
-    int32_t Structure_cols;
+    int32_t ConstraintGain_rows;
+    int32_t ConstraintGain_cols;
+    int32_t ConstraintGainValues_rows;
+    int32_t ConstraintGainValues_cols;
+    int32_t Kx0_rows = 0;
+    int32_t Kx0_cols = 0;
+    int hasKx0 = 0;
     uint8_t usePPrecond = 1U;
     double rhoAlpha = 1e-6;
     double beta = 100.0;
@@ -676,39 +717,52 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     R_rows = (int32_t)mxGetM(prhs[4]);
     R_cols = (int32_t)mxGetN(prhs[4]);
     X0_size = (int32_t)mxGetNumberOfElements(prhs[5]);
-    Structure_rows = (int32_t)mxGetM(prhs[6]);
-    Structure_cols = (int32_t)mxGetN(prhs[6]);
+    ConstraintGain_rows = (int32_t)mxGetM(prhs[6]);
+    ConstraintGain_cols = (int32_t)mxGetN(prhs[6]);
+    ConstraintGainValues_rows = (int32_t)mxGetM(prhs[7]);
+    ConstraintGainValues_cols = (int32_t)mxGetN(prhs[7]);
+    if (nrhs >= 14 && mxGetNumberOfElements(prhs[13]) > 0) {
+        hasKx0 = 1;
+        Kx0_rows = (int32_t)mxGetM(prhs[13]);
+        Kx0_cols = (int32_t)mxGetN(prhs[13]);
+        if (Kx0_rows != B_cols || Kx0_cols != A_rows) {
+            mexErrMsgIdAndTxt("SOFOpt_exec:InvalidInput", "Kx0 must have size size(B,2) x size(A,1).");
+        }
+    }
 
-    checkDimensions(A_rows, A_cols, B_rows, B_cols, C_rows, C_cols, Q_rows, Q_cols, R_rows, R_cols, X0_size, Structure_rows, Structure_cols);
+    checkDimensions(A_rows, A_cols, B_rows, B_cols, C_rows, C_cols, Q_rows, Q_cols,
+        R_rows, R_cols, X0_size, ConstraintGain_rows, ConstraintGain_cols,
+        ConstraintGainValues_rows, ConstraintGainValues_cols);
 
 #if DEBUG
-    DEBUG_PRINT("[OutputFeedback_exec][DEBUG] Dimensions: A=%dx%d B=%dx%d C=%dx%d Q=%dx%d R=%dx%d X0=%d Structure=%dx%d\n",
-        A_rows, A_cols, B_rows, B_cols, C_rows, C_cols, Q_rows, Q_cols, R_rows, R_cols, X0_size, Structure_rows, Structure_cols);
+    DEBUG_PRINT("[SOFOpt_exec][DEBUG] Dimensions: A=%dx%d B=%dx%d C=%dx%d Q=%dx%d R=%dx%d X0=%d ConstraintGain=%dx%d\n",
+        A_rows, A_cols, B_rows, B_cols, C_rows, C_cols, Q_rows, Q_cols, R_rows, R_cols,
+        X0_size, ConstraintGain_rows, ConstraintGain_cols);
 #endif
 
-    if (nrhs >= 8) {
-        usePPrecond = mxIsLogicalScalarTrue(prhs[7]) ? 1U : 0U;
-    }
     if (nrhs >= 9) {
-        rhoAlpha = mxGetScalar(prhs[8]);
+        usePPrecond = mxIsLogicalScalarTrue(prhs[8]) ? 1U : 0U;
+    }
+    if (nrhs >= 10) {
+        rhoAlpha = mxGetScalar(prhs[9]);
         if (!mxIsFinite(rhoAlpha) || rhoAlpha < 0.0) {
             mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "rho_alpha must be a non-negative finite scalar.");
         }
     }
-    if (nrhs >= 10) {
-        beta = mxGetScalar(prhs[9]);
+    if (nrhs >= 11) {
+        beta = mxGetScalar(prhs[10]);
         if (!mxIsFinite(beta) || beta <= 0.0) {
             mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "beta must be a positive finite scalar.");
         }
     }
-    if (nrhs >= 11) {
-        r = mxGetScalar(prhs[10]);
+    if (nrhs >= 12) {
+        r = mxGetScalar(prhs[11]);
         if (!mxIsFinite(r) || r < 0.0) {
             mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "r must be a non-negative finite scalar.");
         }
     }
-    if (nrhs >= 12) {
-        c = mxGetScalar(prhs[11]);
+    if (nrhs >= 13) {
+        c = mxGetScalar(prhs[12]);
         if (!mxIsFinite(c) || c <= 0.0) {
             mexErrMsgIdAndTxt("OutputFeedback_exec:InvalidInput", "c must be a positive finite scalar.");
         }
@@ -761,7 +815,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
         mexErrMsgIdAndTxt("OutputFeedback_exec:IOError", "Unable to start solver executable.");
     }
 
-    requestMagic = OF_MAGIC;
+    requestMagic = hasKx0 ? OF_MAGIC_WITH_KX0 : OF_MAGIC;
 
 #if DEBUG
     DEBUG_PRINT("[OutputFeedback_exec][DEBUG] Writing request header. magic=0x%08x\n",
@@ -780,8 +834,12 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     writeOrFail(process, &R_rows, sizeof(int32_t), 1, "Unable to write R_rows.");
     writeOrFail(process, &R_cols, sizeof(int32_t), 1, "Unable to write R_cols.");
     writeOrFail(process, &X0_size, sizeof(int32_t), 1, "Unable to write X0_size.");
-    writeOrFail(process, &Structure_rows, sizeof(int32_t), 1, "Unable to write Structure_rows.");
-    writeOrFail(process, &Structure_cols, sizeof(int32_t), 1, "Unable to write Structure_cols.");
+    writeOrFail(process, &ConstraintGain_rows, sizeof(int32_t), 1, "Unable to write ConstraintGain_rows.");
+    writeOrFail(process, &ConstraintGain_cols, sizeof(int32_t), 1, "Unable to write ConstraintGain_cols.");
+    if (hasKx0) {
+        writeOrFail(process, &Kx0_rows, sizeof(int32_t), 1, "Unable to write Kx0_rows.");
+        writeOrFail(process, &Kx0_cols, sizeof(int32_t), 1, "Unable to write Kx0_cols.");
+    }
     writeOrFail(process, &usePPrecond, sizeof(uint8_t), 1, "Unable to write use_P_precond flag.");
     writeOrFail(process, &rhoAlpha, sizeof(double), 1, "Unable to write rho_alpha.");
     writeOrFail(process, &beta, sizeof(double), 1, "Unable to write beta.");
@@ -795,6 +853,10 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     writeMatrix(process, prhs[4]);
     writeMatrix(process, prhs[5]);
     writeLogicalMatrix(process, prhs[6]);
+    writeMatrix(process, prhs[7]);
+    if (hasKx0) {
+        writeMatrix(process, prhs[13]);
+    }
 
 #if DEBUG
     DEBUG_PRINT("[OutputFeedback_exec][DEBUG] Finished writing request payload.\n");
