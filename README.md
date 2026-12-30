@@ -287,12 +287,13 @@ The repository also includes `SOFOpt_mex.mex`, which calls the SOFOpt dynamic li
 
 The gateways and the SOFOpt engine must be built from matching versions: do not
 combine them with an engine or gateway from v0.1.0, whose C interface and wire
-protocol are different.
+protocol are different. After updating the engine, run `SOFOpt_Build()` again.
+The executable gateway reports a version mismatch as an error; the direct MEX
+gateway cannot detect it.
 
 Both gateways support `opt.Kx0`. The executable
-gateway uses the LQR-initialized request when `Kx0` is empty and switches to
-the `ArbitraryKx0` protocol only when a custom gain is supplied. The direct
-MEX gateway similarly calls `Optim_KxOut_C` for an empty `Kx0` and
+gateway includes `Kx0` in the request only when a custom gain is supplied. The direct
+MEX gateway calls `Optim_KxOut_C` for an empty `Kx0` and
 the new `Optim_KxOut_WithKx0_C` entry point for a nonempty value.
 
 ## Examples and benchmark

@@ -10,14 +10,16 @@
 #include <io.h>
 #include <windows.h>
 #else
+#include <signal.h>
 #include <unistd.h>
 #include <sys/wait.h>
 #define OF_POPEN popen
 #define OF_PCLOSE pclose
 #endif
 
-#define OF_MAGIC ((uint32_t)0x3142464fU)
-#define OF_MAGIC_WITH_KX0 ((uint32_t)0x3242464fU)
+/* Must match kRequestMagic and kResponseMagic in SOFOpt_ExecProtocol.hpp. */
+#define OF_REQUEST_MAGIC ((uint32_t)0x3342464fU)
+#define OF_RESPONSE_MAGIC ((uint32_t)0x3142464fU)
 #define OF_SUCCESS 0
 #define DEBUG 0
 
@@ -54,13 +56,21 @@ static void printHelp(void)
 
 }
 
-static void writeOrFail(FILE *stream, const void *data, size_t size, size_t count, const char *message)
+/* First request write that failed, or NULL. The solver may reject the request
+ * and exit before reading all of it, so the error is raised only after looking
+ * for a response that explains the reason. */
+static const char *requestWriteError = NULL;
+
+static void writeRequest(FILE *stream, const void *data, size_t size, size_t count, const char *message)
 {
+    if (requestWriteError != NULL) {
+        return;
+    }
 #if DEBUG
     DEBUG_PRINT("[OutputFeedback_exec][DEBUG] fwrite request: size=%zu count=%zu\n", size, count);
 #endif
     if (fwrite(data, size, count, stream) != count) {
-        mexErrMsgIdAndTxt("OutputFeedback_exec:IOError", message);
+        requestWriteError = message;
     }
 }
 
@@ -190,7 +200,7 @@ static void checkDimensions(
 static void writeMatrix(FILE *stream, const mxArray *array)
 {
     const size_t count = mxGetNumberOfElements(array);
-    writeOrFail(stream, mxGetPr(array), sizeof(double), count, "Unable to write matrix payload to solver process.");
+    writeRequest(stream, mxGetPr(array), sizeof(double), count, "Unable to write matrix payload to solver process.");
 }
 
 static void writeLogicalMatrix(FILE *stream, const mxArray *array)
@@ -204,7 +214,7 @@ static void writeLogicalMatrix(FILE *stream, const mxArray *array)
         buffer[i] = logicalData[i] ? 1U : 0U;
     }
 
-    writeOrFail(stream, buffer, sizeof(uint8_t), (size_t)count, "Unable to write ConstraintGain payload to solver process.");
+    writeRequest(stream, buffer, sizeof(uint8_t), (size_t)count, "Unable to write ConstraintGain payload to solver process.");
     mxFree(buffer);
 }
 
@@ -691,6 +701,9 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     char *launchError;
     char *message;
     FILE *process;
+#ifndef _WIN32
+    void (*previousSigpipe)(int);
+#endif
     FILE *responseFile;
     int processExitCode;
 #ifdef _WIN32
@@ -815,36 +828,38 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
         mexErrMsgIdAndTxt("OutputFeedback_exec:IOError", "Unable to start solver executable.");
     }
 
-    requestMagic = hasKx0 ? OF_MAGIC_WITH_KX0 : OF_MAGIC;
+    requestMagic = OF_REQUEST_MAGIC;
+    requestWriteError = NULL;
+#ifndef _WIN32
+    previousSigpipe = signal(SIGPIPE, SIG_IGN);
+#endif
 
 #if DEBUG
     DEBUG_PRINT("[OutputFeedback_exec][DEBUG] Writing request header. magic=0x%08x\n",
         (unsigned int)requestMagic);
 #endif
 
-    writeOrFail(process, &requestMagic, sizeof(uint32_t), 1, "Unable to write request header to solver process.");
-    writeOrFail(process, &A_rows, sizeof(int32_t), 1, "Unable to write A_rows.");
-    writeOrFail(process, &A_cols, sizeof(int32_t), 1, "Unable to write A_cols.");
-    writeOrFail(process, &B_rows, sizeof(int32_t), 1, "Unable to write B_rows.");
-    writeOrFail(process, &B_cols, sizeof(int32_t), 1, "Unable to write B_cols.");
-    writeOrFail(process, &C_rows, sizeof(int32_t), 1, "Unable to write C_rows.");
-    writeOrFail(process, &C_cols, sizeof(int32_t), 1, "Unable to write C_cols.");
-    writeOrFail(process, &Q_rows, sizeof(int32_t), 1, "Unable to write Q_rows.");
-    writeOrFail(process, &Q_cols, sizeof(int32_t), 1, "Unable to write Q_cols.");
-    writeOrFail(process, &R_rows, sizeof(int32_t), 1, "Unable to write R_rows.");
-    writeOrFail(process, &R_cols, sizeof(int32_t), 1, "Unable to write R_cols.");
-    writeOrFail(process, &X0_size, sizeof(int32_t), 1, "Unable to write X0_size.");
-    writeOrFail(process, &ConstraintGain_rows, sizeof(int32_t), 1, "Unable to write ConstraintGain_rows.");
-    writeOrFail(process, &ConstraintGain_cols, sizeof(int32_t), 1, "Unable to write ConstraintGain_cols.");
-    if (hasKx0) {
-        writeOrFail(process, &Kx0_rows, sizeof(int32_t), 1, "Unable to write Kx0_rows.");
-        writeOrFail(process, &Kx0_cols, sizeof(int32_t), 1, "Unable to write Kx0_cols.");
-    }
-    writeOrFail(process, &usePPrecond, sizeof(uint8_t), 1, "Unable to write use_P_precond flag.");
-    writeOrFail(process, &rhoAlpha, sizeof(double), 1, "Unable to write rho_alpha.");
-    writeOrFail(process, &beta, sizeof(double), 1, "Unable to write beta.");
-    writeOrFail(process, &r, sizeof(double), 1, "Unable to write r.");
-    writeOrFail(process, &c, sizeof(double), 1, "Unable to write c.");
+    writeRequest(process, &requestMagic, sizeof(uint32_t), 1, "Unable to write request header to solver process.");
+    writeRequest(process, &A_rows, sizeof(int32_t), 1, "Unable to write A_rows.");
+    writeRequest(process, &A_cols, sizeof(int32_t), 1, "Unable to write A_cols.");
+    writeRequest(process, &B_rows, sizeof(int32_t), 1, "Unable to write B_rows.");
+    writeRequest(process, &B_cols, sizeof(int32_t), 1, "Unable to write B_cols.");
+    writeRequest(process, &C_rows, sizeof(int32_t), 1, "Unable to write C_rows.");
+    writeRequest(process, &C_cols, sizeof(int32_t), 1, "Unable to write C_cols.");
+    writeRequest(process, &Q_rows, sizeof(int32_t), 1, "Unable to write Q_rows.");
+    writeRequest(process, &Q_cols, sizeof(int32_t), 1, "Unable to write Q_cols.");
+    writeRequest(process, &R_rows, sizeof(int32_t), 1, "Unable to write R_rows.");
+    writeRequest(process, &R_cols, sizeof(int32_t), 1, "Unable to write R_cols.");
+    writeRequest(process, &X0_size, sizeof(int32_t), 1, "Unable to write X0_size.");
+    writeRequest(process, &ConstraintGain_rows, sizeof(int32_t), 1, "Unable to write ConstraintGain_rows.");
+    writeRequest(process, &ConstraintGain_cols, sizeof(int32_t), 1, "Unable to write ConstraintGain_cols.");
+    writeRequest(process, &Kx0_rows, sizeof(int32_t), 1, "Unable to write Kx0_rows.");
+    writeRequest(process, &Kx0_cols, sizeof(int32_t), 1, "Unable to write Kx0_cols.");
+    writeRequest(process, &usePPrecond, sizeof(uint8_t), 1, "Unable to write use_P_precond flag.");
+    writeRequest(process, &rhoAlpha, sizeof(double), 1, "Unable to write rho_alpha.");
+    writeRequest(process, &beta, sizeof(double), 1, "Unable to write beta.");
+    writeRequest(process, &r, sizeof(double), 1, "Unable to write r.");
+    writeRequest(process, &c, sizeof(double), 1, "Unable to write c.");
 
     writeMatrix(process, prhs[0]);
     writeMatrix(process, prhs[1]);
@@ -865,6 +880,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     processExitCode = finishSolverExecutable(process, &solverProcess, execPath, &launchError);
 #else
     processExitCode = closeSolverProcess(process);
+    signal(SIGPIPE, previousSigpipe);
 #endif
 
 #if DEBUG
@@ -916,7 +932,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
 #if DEBUG
     DEBUG_PRINT("[OutputFeedback_exec][DEBUG] Response magic: 0x%08x\n", (unsigned int)magic);
 #endif
-    if (magic != OF_MAGIC) {
+    if (magic != OF_RESPONSE_MAGIC) {
         fclose(responseFile);
         remove(outputPath);
         remove(stderrPath);
@@ -970,11 +986,10 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     DEBUG_PRINT("[OutputFeedback_exec][DEBUG] Response message: %s\n", message);
 #endif
 
-    if (status != OF_SUCCESS) {
+    if (status != OF_SUCCESS || requestWriteError != NULL) {
         fclose(responseFile);
         remove(outputPath);
         remove(stderrPath);
-        mxFree(message);
         if (command != NULL) {
             mxFree(command);
         }
@@ -984,7 +999,16 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
         mxFree(outputPath);
         mxFree(stderrPath);
         mxFree(execPath);
-        mexErrMsgIdAndTxt("OutputFeedback_exec:SolverError", message);
+        /* message is released by the MEX runtime when the error is raised. */
+        if (strcmp(message, "Invalid solver request header") == 0) {
+            mexErrMsgIdAndTxt("OutputFeedback_exec:VersionMismatch",
+                "The solver executable does not support this gateway: they come from different SOFOpt versions. "
+                "Rebuild both from the same version.");
+        }
+        if (status == OF_SUCCESS) {
+            mexErrMsgIdAndTxt("OutputFeedback_exec:IOError", "%s", requestWriteError);
+        }
+        mexErrMsgIdAndTxt("OutputFeedback_exec:SolverError", "%s", message);
     }
 
     plhs[0] = mxCreateDoubleMatrix(Kx_rows, Kx_cols, mxREAL);
